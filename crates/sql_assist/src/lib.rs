@@ -5,9 +5,12 @@
 //! blocks ending in `/`; those arrive with task E4-03.
 
 mod classify;
+mod complete;
 mod keywords;
+mod lexer;
 mod splitter;
 
 pub use classify::{Classification, classify};
+pub use complete::{Completion, Item, Kind, complete};
 pub use keywords::keywords;
 pub use splitter::{split, statement_at};

@@ -95,15 +95,20 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [ ] **E3-06 · Perf benchmark: 5k tables / 100k columns** · 1d · E3-01..03 — AC: < 10 s PG/MY, < 30 s OR.
 
 ### Epic E4 · `sql_assist` (M2)
-- [ ] **E4-01 · Dialect descriptors** (keywords, reserved, functions, quoting, case fold) ×3 · 3d · E1-01
-- [ ] **E4-02 · Error-tolerant lexer + fuzzing** · 3d · E4-01
+- [~] **E4-01 · Dialect descriptors** (keywords, reserved, functions, quoting, case fold) ×3 · 3d · E1-01
+  **Status:** PostgreSQL reserved words and quoting; short keyword lists for all three. **Missing:** full descriptors, functions, MySQL and Oracle rules.
+- [~] **E4-02 · Error-tolerant lexer + fuzzing** · 3d · E4-01
+  **Status:** A lexer with positions that accepts unfinished input, tested at every cursor position of a broken sample. **Missing:** fuzzing.
 - [~] **E4-03 · Statement splitter** (PG `$$`, MySQL `DELIMITER`, Oracle `/` and SQL*Plus) + incremental · 4d · E4-02 — AC: C04. Corpus of ≥ 150 tricky cases passes.
   **Status:** Splits statements with quotes, comments, PG `$$` and Oracle `q'…'`. **Missing:** MySQL `DELIMITER`, Oracle `/` and PL/SQL, incremental splitting, the 150-case corpus.
 - [~] **E4-04 · Classifier + param extraction** · 2d · E4-03 — AC: C10 groundwork, C19 groundwork.
   **Status:** PostgreSQL statement classes for read-only and transaction handling. **Missing:** parameter extraction, MySQL and Oracle.
-- [ ] **E4-05 · Skeleton parser & completion context** · 5d · E4-03
-- [ ] **E4-06 · Completion engine + ranking + FK joins** · 4d · E4-05, E3-04 — AC: D02–D05. p95 < 30 ms on the 100k-column catalog.
-- [ ] **E4-07 · Resolver (aliases, CTEs, search_path/current schema)** · 3d · E4-05 — AC: D07 groundwork.
+- [~] **E4-05 · Skeleton parser & completion context** · 5d · E4-03
+  **Status:** Token-based reading of the half-typed statement (PostgreSQL). **Missing:** a skeleton parser: subquery scoping, columns of `WITH` queries and subqueries.
+- [~] **E4-06 · Completion engine + ranking + FK joins** · 4d · E4-05, E3-04 — AC: D02–D05. p95 < 30 ms on the 100k-column catalog.
+  **Status:** Tables, columns, aliases, schemas, functions, foreign-key joins and `ON` conditions. Release build under 20 ms with 5k tables / 100k columns (single runs, not a p95). **Missing:** ranking by usage; MySQL and Oracle catalogs.
+- [~] **E4-07 · Resolver (aliases, CTEs, search_path/current schema)** · 3d · E4-05 — AC: D07 groundwork.
+  **Status:** Table aliases and `search_path`; `WITH` names are offered. **Missing:** columns of `WITH` queries and subqueries.
 - [ ] **E4-08 · Basic formatter** · 3d · E4-02 — AC: D13. Idempotent. Never changes token text.
 
 ### Epic E5 · LSP (M2)
