@@ -1,0 +1,2 @@
+-- MySQL playground.
+SELECT `a;b` FROM t;

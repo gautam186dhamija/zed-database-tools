@@ -1,0 +1,23 @@
+# The Zed registry forbids the word "zed" in extension IDs.
+id = "database-tools"
+name = "Database Tools"
+version = "0.1.0"
+schema_version = 1
+authors = ["gautam186dhamija"]
+repository = "https://github.com/gautam186dhamija/zed-database-tools"
+description = "PostgreSQL, MySQL and Oracle tools: run SQL, browse and edit data."
+
+# The key must stay "sql": Zed loads the parser's `tree_sitter_sql` symbol.
+[grammars.sql]
+repository = "https://github.com/DerekStride/tree-sitter-sql"
+# On the `gh-pages` branch, which carries the generated parser.
+rev = "2d088525f3f986108d969dab526a0d7129281e24"
+
+[language_servers.database-tools]
+name = "Database Tools"
+languages = ["PostgreSQL", "MySQL", "Oracle SQL"]
+
+[language_servers.database-tools.language_ids]
+"PostgreSQL" = "postgresql"
+"MySQL" = "mysql"
+"Oracle SQL" = "oracle-sql"

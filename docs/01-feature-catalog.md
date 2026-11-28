@@ -1,5 +1,7 @@
 # 01 — Feature Catalog (DataGrip / IntelliJ Ultimate Database Tools)
 
+> **Phase 0 update:** where this document disagrees with [ADR-002](adr/002-extension-capabilities.md) (extension ID, tasks setup, settings completion, MCP distribution, checksums), ADR-002 is correct.
+
 This lists the features of IntelliJ IDEA Ultimate's *Database Tools & SQL* plugin, which has the same feature set as DataGrip.
 Each feature is mapped to the **extension surface** that delivers it in Zed and to a phase.
 

@@ -1,5 +1,7 @@
 # 02 — UX: Zed's Design Language, within the Extension API
 
+> **Phase 0 update:** where this document disagrees with [ADR-002](adr/002-extension-capabilities.md) (extension ID, tasks setup, settings completion, MCP distribution, checksums), ADR-002 is correct.
+
 An extension cannot draw GPUI UI. "Following Zed's design language" therefore means two things:
 1. **Use Zed's own surfaces** for everything they can express: completion menu, hover popovers, code-actions menu,
    project-symbols picker, inlay hints, diagnostics, gutter runnables, tasks, terminal, settings JSON, Agent panel.
@@ -16,7 +18,7 @@ An extension cannot draw GPUI UI. "Following Zed's design language" therefore me
 | Minimal chrome | No ASCII-art boxes. Thin single-line separators, muted secondary text, one header line, one status line |
 | Content first | Grid fills the terminal. Explorer is a toggleable left column (`cmd-b`-like `ctrl-b`) |
 | Pickers | Code-actions menu as a chooser ("Attach data source → pg-local / mysql-stg / ora-prod"); project symbols for "go to object"; in-TUI fuzzy palette (`ctrl-p`) |
-| Settings as JSON | Data sources in `settings.json` → `lsp.zed-db.settings`, so they live in Zed's own settings files |
+| Settings as JSON | Data sources in `settings.json` → `lsp.database-tools.settings`, so they live in Zed's own settings files |
 | Text as the escape hatch | Generated DDL / DML / ALTER scripts open as regular Zed buffers |
 | Theme fidelity | TUI uses only the 16 ANSI colours + default fg/bg, which Zed maps from the active theme's `terminal.ansi.*` tokens. No truecolour constants |
 | Fonts | The terminal uses Zed's terminal (buffer) font, so the grid is monospace by design |
@@ -146,7 +148,7 @@ The `run` command is a thin client. It asks the daemon to execute and **returns 
 {
   "file_types": { "PostgreSQL": ["pgsql", "**/db/pg/**/*.sql"], "Oracle SQL": ["pls", "pks", "pkb"] },
   "lsp": {
-    "zed-db": {
+    "database-tools": {
       "settings": {
         "results": { "page_size": 500, "null_display": "NULL" },
         "execution": { "confirm_dml_without_where": true, "on_error": "ask" },
@@ -162,7 +164,7 @@ The `run` command is a thin client. It asks the daemon to execute and **returns 
       }
     }
   },
-  "context_servers": { "zed-db": { "settings": { "allow_writes": false } } }
+  "context_servers": { "database-tools": { "settings": { "allow_writes": false } } }
 }
 ```
 

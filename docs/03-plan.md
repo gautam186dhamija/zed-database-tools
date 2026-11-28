@@ -1,5 +1,7 @@
 # 03 — Delivery Plan (Extension)
 
+> **Phase 0 update:** where this document disagrees with [ADR-002](adr/002-extension-capabilities.md) (extension ID, tasks setup, settings completion, MCP distribution, checksums), ADR-002 is correct.
+
 ## 1. Strategy
 - Ship as **one Zed extension** (`zed-db`) published to the Zed extension registry (a PR to `zed-industries/extensions`),
   plus a **native `zed-db` binary** published as GitHub release assets for linux-x64/arm64, macOS-x64/arm64 and windows-x64.
