@@ -26,6 +26,7 @@ fn table(schema: &str, name: &str, columns: &[&str], keys: &[(&str, &str, &str)]
                 target_columns: vec![(*target_column).into()],
             })
             .collect(),
+        parts: Vec::new(),
         comment: None,
     }
 }
@@ -62,6 +63,7 @@ fn shop() -> Catalog {
             arguments: "*".into(),
             returns: "bigint".into(),
         }],
+        objects: Vec::new(),
     }
 }
 
@@ -310,6 +312,7 @@ fn large_catalogs_stay_fast() {
             })
             .collect(),
         functions: Vec::new(),
+        objects: Vec::new(),
     };
     for sql in [
         "select * from |",

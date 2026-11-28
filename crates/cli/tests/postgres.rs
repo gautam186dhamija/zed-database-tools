@@ -559,7 +559,7 @@ fn wait_for_catalog(
 
 #[test]
 fn the_catalog_describes_tables_keys_and_comments() {
-    use zed_db_proto::RelationKind;
+    use zed_db_proto::{ObjectKind, RelationKind, TablePartKind};
     let Some(db) = Database::new("t_catalog") else {
         return;
     };
@@ -576,6 +576,20 @@ fn the_catalog_describes_tables_keys_and_comments() {
         format!("create function {s}.twice(n int) returns int language sql as 'select n * 2'"),
         format!("create table {s}.parts (n int) partition by range (n)"),
         format!("create table {s}.parts_1 partition of {s}.parts for values from (0) to (10)"),
+        format!("create index child_pa on {s}.\"Child\" (pa) where pa > 0"),
+        format!("alter table {s}.\"Child\" add constraint positive check (price > 0)"),
+        format!(
+            "create function {s}.touch() returns trigger language plpgsql as 'begin return new; end'"
+        ),
+        format!(
+            "create trigger touched before update on {s}.\"Child\" for each row \
+             execute function {s}.touch()"
+        ),
+        format!("create sequence {s}.counter increment 5"),
+        format!("create type {s}.mood as enum ('sad', 'ok')"),
+        format!("create domain {s}.percent as numeric(5,2) check (value <= 100)"),
+        format!("create type {s}.pair as (x int, y int)"),
+        format!("create procedure {s}.tidy(n int) language sql as 'select n'"),
     ] {
         db.write(&sql);
     }
@@ -636,6 +650,47 @@ fn the_catalog_describes_tables_keys_and_comments() {
             .relations
             .iter()
             .any(|r| r.schema == "pg_catalog" && r.name == "pg_class")
+    );
+
+    let part = |name: &str| {
+        let part = child.parts.iter().find(|part| part.name == name);
+        part.unwrap_or_else(|| panic!("no {name}: {:?}", child.parts))
+    };
+    assert_eq!(part("child_pa").kind, TablePartKind::Index);
+    assert!(part("child_pa").definition.contains("WHERE (pa > 0)"));
+    assert_eq!(part("positive").kind, TablePartKind::Constraint);
+    assert!(part("positive").definition.starts_with("CHECK"));
+    assert_eq!(part("touched").kind, TablePartKind::Trigger);
+    let objects: Vec<_> = found
+        .objects
+        .iter()
+        .filter(|object| object.schema == *s)
+        .map(|object| (object.kind, object.name.as_str(), object.detail.as_str()))
+        .collect();
+    for wanted in [
+        (ObjectKind::Sequence, "Child_id_seq", "integer, step 1"),
+        (ObjectKind::Sequence, "counter", "bigint, step 5"),
+        (ObjectKind::Type, "mood", "enum: sad, ok"),
+        (ObjectKind::Type, "percent", "domain over numeric(5,2)"),
+        (ObjectKind::Type, "pair", "composite type"),
+    ] {
+        assert!(objects.contains(&wanted), "{wanted:?}: {objects:?}");
+    }
+    assert!(
+        objects
+            .iter()
+            .any(|o| o.0 == ObjectKind::Procedure && o.1 == "tidy")
+    );
+    assert_eq!(
+        objects.len(),
+        6,
+        "table row types are left out: {objects:?}"
+    );
+    assert!(
+        found
+            .objects
+            .iter()
+            .any(|o| o.kind == ObjectKind::Extension && o.name == "plpgsql")
     );
 
     // A change inside a transaction appears only once committed.

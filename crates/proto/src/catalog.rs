@@ -31,6 +31,39 @@ pub struct Catalog {
     pub schemas: Vec<String>,
     pub relations: Vec<Relation>,
     pub functions: Vec<Function>,
+    /// Everything else worth browsing.
+    pub objects: Vec<SchemaObject>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ObjectKind {
+    Sequence,
+    Type,
+    Procedure,
+    Extension,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaObject {
+    pub schema: String,
+    pub name: String,
+    pub kind: ObjectKind,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TablePartKind {
+    Index,
+    Constraint,
+    Trigger,
+}
+
+/// An index, constraint or trigger, with the server's own definition of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TablePart {
+    pub kind: TablePartKind,
+    pub name: String,
+    pub definition: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +81,7 @@ pub struct Relation {
     pub kind: RelationKind,
     pub columns: Vec<CatalogColumn>,
     pub foreign_keys: Vec<ForeignKey>,
+    pub parts: Vec<TablePart>,
     pub comment: Option<String>,
 }
 

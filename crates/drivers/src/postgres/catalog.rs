@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 
 use tokio_postgres::{SimpleQueryMessage, SimpleQueryRow};
-use zed_db_proto::{Catalog, CatalogColumn, ForeignKey, Function, Relation, RelationKind};
+use zed_db_proto::{
+    Catalog, CatalogColumn, ForeignKey, Function, ObjectKind, Relation, RelationKind, SchemaObject,
+    TablePart, TablePartKind,
+};
 
 use super::{Session, lost};
 use crate::DriverError;
@@ -68,6 +71,7 @@ impl Session {
                 },
                 columns: Vec::new(),
                 foreign_keys: Vec::new(),
+                parts: Vec::new(),
                 comment: row.get(4).map(str::to_owned),
             });
         }
@@ -136,6 +140,97 @@ impl Session {
                 key.columns.push(text(&row, 2));
                 key.target_columns.push(text(&row, 5));
             }
+        }
+
+        for (kind, sql) in [
+            (
+                TablePartKind::Index,
+                "SELECT i.indrelid, c.relname, pg_catalog.pg_get_indexdef(i.indexrelid) \
+                 FROM pg_catalog.pg_index i \
+                 JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid ORDER BY 1, 2",
+            ),
+            (
+                TablePartKind::Constraint,
+                "SELECT k.conrelid, k.conname, pg_catalog.pg_get_constraintdef(k.oid) \
+                 FROM pg_catalog.pg_constraint k \
+                 WHERE k.conrelid <> 0 AND k.contype IN ('p', 'u', 'c', 'x', 'f') ORDER BY 1, 2",
+            ),
+            (
+                TablePartKind::Trigger,
+                "SELECT t.tgrelid, t.tgname, pg_catalog.pg_get_triggerdef(t.oid) \
+                 FROM pg_catalog.pg_trigger t WHERE NOT t.tgisinternal ORDER BY 1, 2",
+            ),
+        ] {
+            for row in self.rows(sql).await? {
+                if let Some(&at) = index.get(&text(&row, 0)) {
+                    catalog.relations[at].parts.push(TablePart {
+                        kind,
+                        name: text(&row, 1),
+                        definition: text(&row, 2),
+                    });
+                }
+            }
+        }
+
+        for (kind, sql) in [
+            (
+                ObjectKind::Sequence,
+                format!(
+                    "SELECT n.nspname, c.relname, \
+                            pg_catalog.format_type(s.seqtypid, NULL) || ', step ' || s.seqincrement \
+                     FROM pg_catalog.pg_sequence s \
+                     JOIN pg_catalog.pg_class c ON c.oid = s.seqrelid \
+                     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+                     WHERE {VISIBLE_SCHEMA} ORDER BY 1, 2"
+                ),
+            ),
+            (
+                // Every table also has a row type, which is left out.
+                ObjectKind::Type,
+                format!(
+                    "SELECT n.nspname, t.typname, CASE t.typtype \
+                       WHEN 'e' THEN 'enum: ' || coalesce((SELECT pg_catalog.string_agg( \
+                           e.enumlabel, ', ' ORDER BY e.enumsortorder) \
+                           FROM pg_catalog.pg_enum e WHERE e.enumtypid = t.oid), '') \
+                       WHEN 'd' THEN 'domain over ' || \
+                           pg_catalog.format_type(t.typbasetype, t.typtypmod) \
+                       WHEN 'r' THEN 'range type' ELSE 'composite type' END \
+                     FROM pg_catalog.pg_type t \
+                     JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace \
+                     WHERE {VISIBLE_SCHEMA} AND (t.typtype IN ('e', 'd', 'r') \
+                       OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_catalog.pg_class c \
+                           WHERE c.oid = t.typrelid AND c.relkind = 'c'))) \
+                     ORDER BY 1, 2"
+                ),
+            ),
+            (
+                ObjectKind::Procedure,
+                format!(
+                    "SELECT n.nspname, p.proname, \
+                            '(' || pg_catalog.pg_get_function_arguments(p.oid) || ')' \
+                     FROM pg_catalog.pg_proc p \
+                     JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace \
+                     WHERE {VISIBLE_SCHEMA} AND p.prokind = 'p' ORDER BY 1, 2"
+                ),
+            ),
+            (
+                ObjectKind::Extension,
+                format!(
+                    "SELECT n.nspname, e.extname, 'version ' || e.extversion \
+                     FROM pg_catalog.pg_extension e \
+                     JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace \
+                     WHERE {VISIBLE_SCHEMA} ORDER BY 1, 2"
+                ),
+            ),
+        ] {
+            catalog
+                .objects
+                .extend(self.rows(&sql).await?.iter().map(|row| SchemaObject {
+                    schema: text(row, 0),
+                    name: text(row, 1),
+                    kind,
+                    detail: text(row, 2),
+                }));
         }
 
         // One signature per name is enough for completion.

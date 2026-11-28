@@ -86,7 +86,7 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 
 ### Epic E3 · Schema service (M1)
 - [~] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02
-  **Status:** Schemas, tables, views, columns, primary and foreign keys, comments and functions on PG 14/17. **Missing:** indexes, other constraints, sequences, triggers, types; incremental reload (every load is full).
+  **Status:** Schemas, tables, views, columns, primary and foreign keys, comments and functions on PG 14/17. Also indexes, constraints, triggers, sequences, types, procedures and extensions. **Missing:** users and privileges, partitions, incremental reload (every load is full).
 - [ ] **E3-02 · MySQL introspection** (B02, B03, B06, batching per schema) · 3d · E2-03
 - [ ] **E3-03 · Oracle introspection** (B02, B03, B05 packages/synonyms; ALL_/DBA_; lazy ALL_ARGUMENTS) · 4d · E2-04
 - [~] **E3-04 · Catalog cache on disk + rev/delta API + `CatalogUpdated` events** · 2d · E3-01 — AC: B10, B11. Cold start loads 5k tables in < 300 ms.
