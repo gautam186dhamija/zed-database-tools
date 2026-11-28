@@ -12,5 +12,8 @@ interprocess.workspace = true
 tokio.workspace = true
 zed-db-proto.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
+
 [lints]
 workspace = true

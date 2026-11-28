@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -23,6 +24,7 @@ jobs:
       - run: cargo test --locked
 
   extension:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     defaults:
       run:

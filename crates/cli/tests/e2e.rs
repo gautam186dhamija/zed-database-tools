@@ -101,7 +101,14 @@ fn task_run_autostarts_daemon_which_logs_the_exact_statement() {
     let sandbox = Sandbox::new();
     let file = sandbox.sql_file("select 1;\n\nselect ';é',\n  \"a b\"\nfrom t;\n");
 
+    let started = std::time::Instant::now();
     let output = sandbox.run_task(&file, "3", &[]);
+    // `output` waits for the pipes to close. A daemon that inherited them keeps
+    // them open until its idle timeout, as once happened on Windows.
+    assert!(
+        started.elapsed().as_secs() < 60,
+        "the daemon held the caller's output open"
+    );
     assert!(output.status.success(), "{}", text(&output.stderr));
     let statement = "select ';é',\n  \"a b\"\nfrom t";
     assert!(text(&output.stdout).ends_with(&format!("{statement}\n")));

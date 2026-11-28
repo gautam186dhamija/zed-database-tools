@@ -35,7 +35,7 @@ zed-db-proto = { path = "crates/proto" }
 zed-db-sql-assist = { path = "crates/sql_assist" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
