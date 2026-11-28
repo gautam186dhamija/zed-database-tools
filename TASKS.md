@@ -145,7 +145,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** PostgreSQL transactions work across runs. **Missing:** modes, events, Oracle warning.
 - [ ] **E6-05 · Server output collection** (NOTICE / WARNINGS / DBMS_OUTPUT) · 1d · E6-01 — AC: C09.
 - [ ] **E6-06 · Explain (3 dialects → PlanNode tree)** · 3d · E6-01 — AC: C13.
-- [ ] **E6-07 · History store** · 1d · E6-01 — AC: C11.
+- [x] **E6-07 · History store** · 1d · E6-01 — AC: C11.
+  **Status:** A private JSON-lines file of about 4 MB at most, in place of SQLite. Statements as written, with a word list that withholds likely secrets; `zed-db history`; can be turned off ([guide](docs/postgresql.md#history)).
 - [~] **E6-08 · `zed-db run` CLI** · 1d · E6-02
   **Status:** Runs PostgreSQL statements. **Missing:** other databases.
 - [~] **E6-09 · runnables.scm for 3 languages + `zed-db setup` (tasks/keymap writer)** · 2d · E6-08, P0-07 — AC: C03 via ▶ and keybinding. Setup previews the diff and asks before writing.
@@ -172,7 +173,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** Value viewer with indented JSON. **Missing:** "edit in Zed".
 - [x] **E7-09 · Record view** · 1d · E7-02 — AC: E10.
   **Status:** Record view.
-- [ ] **E7-10 · Output, Plan, History, Sessions tabs** · 3d · E6-05..07 — AC: C09, C11, C13, H01.
+- [~] **E7-10 · Output, Plan, History, Sessions tabs** · 3d · E6-05..07 — AC: C09, C11, C13, H01.
+  **Status:** History view (**R**) with search and copy. **Missing:** Output, Plan and Sessions tabs; filtering by origin as its own control.
 - [~] **E7-11 · Explorer (tree, filter, kinds, groups, actions)** · 4d · E3-04 — AC: B01–B09, B14, B16, A25.
   **Status:** Groups, sources, schemas, tables, views, materialized views, foreign tables, columns, keys and constraints, indexes, triggers, functions, procedures, sequences, types, extensions, MySQL events, Oracle packages and synonyms; search; hidden system schemas and empty folders; copy names; open a table read-only. **Missing:** choosing which kinds to show, a pinned side column, connection status dots, users and roles, opening a table from the editor.
 - [~] **E7-12 · Drop/truncate with confirmation; SQL generator** · 1d · E7-11 — AC: F04 (P1 part), F07.

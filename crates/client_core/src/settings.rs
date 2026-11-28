@@ -324,6 +324,9 @@ pub struct Settings {
     pub sources: BTreeMap<String, (DataSource, Origin)>,
     pub default_source: Option<String>,
     pub max_rows: Option<u32>,
+    /// `false` stops statements being remembered. Only the user's own settings
+    /// can say so.
+    pub history: Option<bool>,
     pub warnings: Vec<String>,
 }
 
@@ -334,6 +337,7 @@ struct File {
     data_sources: BTreeMap<String, serde_json::Value>,
     default_source: Option<String>,
     max_rows: Option<u32>,
+    history: Option<bool>,
 }
 
 impl Settings {
@@ -404,6 +408,14 @@ impl Settings {
         }
         if file.default_source.is_some() {
             self.default_source = file.default_source;
+        }
+        if file.history.is_some() {
+            if *origin == Origin::User {
+                self.history = file.history;
+            } else {
+                self.warnings
+                    .push("\"history\" in a project's settings is ignored".into());
+            }
         }
         if file.max_rows.is_some() {
             self.max_rows = file.max_rows;

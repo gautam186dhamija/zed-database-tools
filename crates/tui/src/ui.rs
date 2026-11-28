@@ -1,6 +1,8 @@
 //! Drawing. Only the terminal's own 16 colours are used, so the grid follows
 //! Zed's theme.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -19,6 +21,7 @@ use crate::{
     explorer::{Explorer, Target},
     export::Format,
     grid::{Grid, prefix},
+    history::{History, summary as history_summary},
 };
 
 const SEPARATOR: &str = " │ ";
@@ -66,6 +69,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let page_rows = app.page_rows;
     let shown = match app.view {
         View::Results => app.tabs.get_mut(app.active),
+        View::History => {
+            let title = Line::styled("History · b returns to results", dim());
+            frame.render_widget(Paragraph::new(title), header);
+            let lines = history_lines(
+                &mut app.history,
+                usize::from(body.width),
+                usize::from(body.height),
+            );
+            frame.render_widget(Paragraph::new(lines), body);
+            frame.render_widget(Paragraph::new(status_line(app)), status);
+            draw_overlay(frame, app, body);
+            return;
+        }
         View::Explorer => {
             let title = Line::styled("Explorer · b returns to results", dim());
             frame.render_widget(Paragraph::new(title), header);
@@ -93,6 +109,41 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     frame.render_widget(Paragraph::new(status_line(app)), status);
     draw_overlay(frame, app, body);
+}
+
+fn history_lines(history: &mut History, width: usize, height: usize) -> Vec<Line<'static>> {
+    let height = height.max(1);
+    history.top = history
+        .top
+        .clamp((history.cursor + 1).saturating_sub(height), history.cursor);
+    let entries = history.matching();
+    if entries.is_empty() {
+        let why = if history.filter.is_empty() {
+            "Nothing yet. Statements you run appear here."
+        } else {
+            "No statement matches the search."
+        };
+        return vec![Line::styled(why, dim())];
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let shown = entries.iter().enumerate().skip(history.top);
+    shown
+        .take(height)
+        .map(|(index, entry)| {
+            let (about, statement) = history_summary(entry, now);
+            let style = if index == history.cursor {
+                Style::new().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::new()
+            };
+            Line::from(vec![
+                Span::styled(format!("{about}  "), dim()),
+                Span::styled(prefix(&statement, width).to_owned(), style),
+            ])
+        })
+        .collect()
 }
 
 fn tree(explorer: &mut Explorer, height: usize) -> Vec<Line<'static>> {
@@ -299,6 +350,15 @@ fn status_line(app: &App) -> Line<'static> {
     if let Some(message) = &app.message {
         return Line::styled(line(message), accent());
     }
+    if let Some(Overlay::HistorySearch { .. }) = app.overlay {
+        return Line::from(format!(
+            "search: {}▏  enter keeps · esc cancels",
+            line(&app.history.filter)
+        ));
+    }
+    if app.view == View::History {
+        return Line::styled("enter view · y copy · / search · b results · ? help", dim());
+    }
     if app.view == View::Explorer {
         let mut hint = "enter open · space expand · r load · / search · y copy name · \
                         S I U copy SQL · . system schemas · ? help"
@@ -361,6 +421,7 @@ t                 view the row as a record
 y / Y             copy / copy as…
 ctrl-e            export the rows shown to a file
 b                 explorer / results
+R                 history
 q                 quit";
 
 const EXPLORER_HELP: &str = "\
@@ -372,6 +433,15 @@ r                 load or reload the source's schema
 y                 copy the qualified name
 S / I / U         copy a SELECT, INSERT or UPDATE for the table
 b                 back to results
+R                 history
+q                 quit";
+
+const HISTORY_HELP: &str = "\
+arrows, jk        move (g/G newest and oldest)
+v or enter        view the whole statement
+y                 copy it
+/                 search source, who and text (esc clears)
+b or R            back to results
 q                 quit";
 
 fn centred(area: Rect, width: u16, height: u16) -> Rect {
@@ -401,10 +471,11 @@ fn draw_overlay(frame: &mut Frame, app: &App, body: Rect) {
             let help = match app.view {
                 View::Results => HELP,
                 View::Explorer => EXPLORER_HELP,
+                View::History => HISTORY_HELP,
             };
             popup(
                 frame,
-                centred(body, 70, 17),
+                centred(body, 70, 18),
                 " Keys ".into(),
                 help.into(),
                 0,

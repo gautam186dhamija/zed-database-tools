@@ -186,3 +186,14 @@ Run `zed-db daemon stop` after installing. In `demo.pgsql`:
 | 15.3 | ▶ it again and press Enter without a value | Nothing runs | |
 | 15.4 | ▶ `SELECT :x;` and type `1; DROP TABLE t` | Refused; nothing runs | |
 | 15.5 | ▶ `SELECT '10:30', now()::date;` | Runs without asking | |
+
+## Feature 16 — History (the history pull request)
+Run `zed-db daemon stop` after installing.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 16.1 | ▶ a few statements, one of them wrong, then open `zed-db ui` and press `R` | Newest first, with source, rows or error code and time | |
+| 16.2 | Press Enter on one, then `y` | The whole statement; it is copied | |
+| 16.3 | `/` and a word from one statement | Only matching entries | |
+| 16.4 | ▶ `CREATE ROLE tmp PASSWORD 'x';` with the write task | Its history entry says it was not kept | |
+| 16.5 | Run `zed-db history --limit 5` | The same statements, newest last | |

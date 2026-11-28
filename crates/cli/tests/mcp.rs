@@ -345,6 +345,15 @@ fn agents_read_within_limits_and_apart_from_the_user() {
         "{shown}"
     );
 
+    // But they are in the history, under the agent's name.
+    let history = Request::History {
+        source: None,
+        search: "generate_series".into(),
+        limit: 5,
+    };
+    let reply = daemon_request(&sandbox, ClientKind::Tui, history).unwrap();
+    assert!(format!("{reply:?}").contains("agent test"), "{reply:?}");
+
     // And the daemon itself refuses a write from an agent's connection.
     let settings = zed_db_client_core::settings::Settings::load(
         Some(&sandbox.root.join("settings.json")),
@@ -365,6 +374,7 @@ fn agents_read_within_limits_and_apart_from_the_user() {
         confirmed: None,
         copy_file: None,
         parameters: zed_db_proto::Parameters::Ask,
+        record: true,
     }));
     let refused = daemon_request(&sandbox, ClientKind::Mcp, request).unwrap_err();
     assert_eq!(

@@ -119,6 +119,22 @@ From a shell: `--param customer=7 --param "status='open'"`. If your SQL uses `:n
 `zed-db run --no-params`. Left alone: `::` casts, `:=`, anything in quotes or comments, `a[lo:hi]` slices, Oracle's
 `:new`, `:old` and `:parent`, and `?` and `$1`. This works the same on MySQL and Oracle. Values are not remembered.
 
+### History
+Statements you run are remembered, on every database. Press **R** in `zed-db ui` to browse them (Enter shows one,
+`y` copies it, `/` searches), or use a terminal:
+```bash
+zed-db history                      # the last 20
+zed-db history --search "orders update" --source local --limit 100
+```
+- The file is `history.jsonl`, beside the daemon log that `zed-db self-check` shows. It is readable only by you and **not
+  encrypted**. It holds up to about 4 MB; the oldest go first. Delete it to clear the history.
+- Statements are kept **as written**: not the values typed for [parameters](#parameters), and no rows.
+- A statement containing words such as `password`, `identified`, `secret` or `token` is listed without its text.
+  This is a word list: **a secret written as an ordinary value is stored.**
+- Turn it off with `"history": false` in **your** settings (`lsp.database-tools.settings`). A project cannot.
+- Statements from [AI agents](agents.md) are listed with the agent's name, and are recorded even when yours are not.
+  Only those that reached the database appear; refused ones do not. Opening a table in the explorer is not recorded.
+
 ## 4. Read-only
 A run is read-only when any of these applies: `read_only: true`, `--read-only`, `mode=ro` in the header,
 the source's default, or no terminal (scripts and agents).

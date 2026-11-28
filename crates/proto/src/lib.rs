@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -89,6 +89,13 @@ pub enum Request {
         offset: u64,
         limit: u32,
     },
+    /// Statements that have run, newest first.
+    History {
+        source: Option<String>,
+        /// Words a statement must all hold.
+        search: String,
+        limit: u32,
+    },
     /// Its encoding must never change: a newer client uses it to stop an older daemon.
     Shutdown,
 }
@@ -114,6 +121,8 @@ pub struct ExecuteRequest {
     /// statement in `confirmed`.
     pub copy_file: Option<String>,
     pub parameters: Parameters,
+    /// Whether to remember the statement. Agents' statements always are.
+    pub record: bool,
 }
 
 /// What to do about placeholders such as `:name` in the statement.
@@ -159,7 +168,30 @@ pub enum Response {
     CatalogRefreshed {
         relations: u64,
     },
+    History(Vec<HistoryEntry>),
     ShuttingDown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    /// Seconds since 1970.
+    pub at: u64,
+    pub source: String,
+    /// Who ran it: "you" or "agent NAME".
+    pub origin: String,
+    pub mode: AccessMode,
+    /// As written, before placeholders were filled in.
+    pub statement: String,
+    pub result: HistoryResult,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HistoryResult {
+    /// Rows returned or affected.
+    Rows(u64),
+    /// The server's error code.
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +323,7 @@ mod tests {
                     confirmed: None,
                     copy_file: None,
                     parameters: Parameters::Ask,
+                    record: true,
                 })),
             },
             Envelope::Response {

@@ -1120,6 +1120,7 @@ fn changing_every_row_takes_a_confirmation_of_that_very_statement() {
             confirmed: confirmed.map(str::to_owned),
             copy_file: None,
             parameters: zed_db_proto::Parameters::Ask,
+            record: true,
         }));
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1344,4 +1345,87 @@ fn placeholders_are_filled_in_before_anything_judges_the_statement() {
     run("select :secret", &["--param", "secret='hunter2-value'"]);
     let log = db.sandbox.daemon_log();
     assert!(!log.contains("hunter2-value"), "{log}");
+}
+
+#[test]
+fn statements_are_remembered_without_secrets_or_values() {
+    let Some(db) = Database::new("t_history") else {
+        return;
+    };
+    let history = |flags: &[&str]| {
+        let mut args = vec!["history", "--limit", "100"];
+        args.extend(flags);
+        let output = db.sandbox.command(&args).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        text(&output.stdout)
+    };
+    let ran = db.run_in(
+        &db.file,
+        "select :who as greeting",
+        &["--param", "who='value-typed-by-a-person'"],
+    );
+    assert!(ran.ok, "{}", ran.out);
+    assert!(!db.read("select nothing_here").ok);
+    db.write("create role t_history_role login password 'hunter2-secret'");
+    db.write("drop role t_history_role");
+
+    let shown = history(&[]);
+    assert!(shown.contains("select :who as greeting"), "{shown}");
+    assert!(
+        shown.contains("1 row") && shown.contains("failed 42703"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("(not kept: it may hold a secret)"),
+        "{shown}"
+    );
+    for hidden in [
+        "value-typed-by-a-person",
+        "hunter2-secret",
+        "t_history_role login",
+    ] {
+        assert!(!shown.contains(hidden), "{shown}");
+    }
+    // Oldest first, so the newest is by the prompt.
+    assert!(
+        shown.find("greeting") < shown.find("nothing_here"),
+        "{shown}"
+    );
+    let found = history(&["--search", "NOTHING_here"]);
+    assert!(
+        found.contains("nothing_here") && !found.contains("greeting"),
+        "{found}"
+    );
+    assert!(history(&["--source", "elsewhere"]).contains("No statements"));
+    let file = std::fs::read_to_string(db.sandbox.paths().state_dir.join("history.jsonl")).unwrap();
+    assert!(
+        !file.contains("hunter2") && !file.contains("value-typed"),
+        "{file}"
+    );
+
+    // The user can turn it off. A project cannot.
+    let settings = db.sandbox.root.join("settings.json");
+    let on = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(
+        &settings,
+        on.replace(
+            r#""default_source""#,
+            r#""history": false, "default_source""#,
+        ),
+    )
+    .unwrap();
+    assert!(db.read("select 'unrecorded'").ok);
+    std::fs::write(&settings, on).unwrap();
+    let zed = db.sandbox.root.join(".zed");
+    std::fs::create_dir_all(&zed).unwrap();
+    std::fs::write(
+        zed.join("settings.json"),
+        r#"{"lsp": {"database-tools": {"settings": {"history": false}}}}"#,
+    )
+    .unwrap();
+    let ran = db.read("select 'still recorded'");
+    assert!(ran.ok && ran.out.contains("is ignored"), "{}", ran.out);
+    let shown = history(&[]);
+    assert!(shown.contains("still recorded"), "{shown}");
+    assert!(!shown.contains("unrecorded"), "{shown}");
 }

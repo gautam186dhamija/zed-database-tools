@@ -42,6 +42,8 @@ enum Command {
     /// Save or remove passwords in the system keyring.
     #[command(subcommand)]
     Password(run::PasswordCommand),
+    /// Show statements that have run, newest first.
+    History(run::HistoryArgs),
     /// List the data sources visible from the current directory.
     Sources,
     /// Report where files live and whether the daemon is reachable.
@@ -108,6 +110,7 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
             })
             .await
         }
+        Command::History(args) => run::history(&paths, args).await,
         Command::Sources => sources(),
         Command::Password(command) => run::password(&paths, command),
         Command::Ui => zed_db_tui::run(&paths).await,

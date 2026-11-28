@@ -489,6 +489,7 @@ async fn run_query(context: &Context, client: &str, arguments: &Value) -> Answer
         copy_file: None,
         // An agent writes its values into the SQL.
         parameters: Parameters::AsWritten,
+        record: true,
     }));
     let run = async { daemon(context).await?.request(request).await };
     // Giving up drops the connection, and the daemon then cancels the statement.

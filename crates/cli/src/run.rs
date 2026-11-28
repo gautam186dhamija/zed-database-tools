@@ -3,6 +3,7 @@
 use std::{
     io::{BufRead as _, IsTerminal as _, Read as _, Write as _},
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, Result};
@@ -204,6 +205,7 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         } else {
             Parameters::Ask
         },
+        record: settings.history.unwrap_or(true),
     };
 
     let executable = std::env::current_exe()?;
@@ -429,6 +431,45 @@ async fn request_with_password(
         }
     }
     reply
+}
+
+#[derive(clap::Args)]
+pub struct HistoryArgs {
+    /// Only this data source.
+    #[arg(long)]
+    source: Option<String>,
+    /// Only statements holding all these words.
+    #[arg(long, default_value = "")]
+    search: String,
+    #[arg(long, default_value_t = 20)]
+    limit: u32,
+}
+
+/// Prints the oldest first, so the newest ends up by the prompt.
+pub async fn history(paths: &Paths, args: HistoryArgs) -> Result<()> {
+    let executable = std::env::current_exe()?;
+    let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
+    let reply = daemon
+        .request(Request::History {
+            source: args.source,
+            search: args.search,
+            limit: args.limit,
+        })
+        .await?;
+    let Response::History(entries) = reply else {
+        anyhow::bail!("unexpected reply: {reply:?}");
+    };
+    if entries.is_empty() {
+        println!("No statements found.");
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    for entry in entries.iter().rev() {
+        let (about, _) = zed_db_tui::history_summary(entry, now);
+        println!("-- {about}\n{}\n", render::block(&entry.statement));
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]

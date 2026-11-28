@@ -61,7 +61,9 @@ model too, even of tables the agent never queries.
    transaction. The daemon also refuses a write from any MCP connection.
 4. Slow queries are cancelled, and cancelling in the agent cancels on the server.
 
-The server logs no SQL, and an agent's results do not appear in your results grid.
+The server logs no SQL, and an agent's results do not appear in your results grid. What an agent ran is in the
+[history](postgresql.md#history), under its name. This is not an audit log: refused statements and schema lookups are
+not in it.
 
 ## What does not
 - **An agent that can run shell commands is not limited by any of this.** It can read your settings and do whatever

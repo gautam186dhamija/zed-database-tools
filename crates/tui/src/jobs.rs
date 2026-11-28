@@ -81,6 +81,8 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             confirmed: None,
             copy_file: None,
             parameters: zed_db_proto::Parameters::AsWritten,
+            // Opening a table is browsing, not something to find again.
+            record: false,
         })),
     }
 }

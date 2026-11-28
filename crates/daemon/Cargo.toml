@@ -11,6 +11,7 @@ anyhow.workspace = true
 getrandom.workspace = true
 interprocess.workspace = true
 rmp-serde.workspace = true
+serde_json.workspace = true
 sha2 = "0.10"
 tokio = { workspace = true, features = ["process"] }
 tracing.workspace = true

@@ -4,6 +4,7 @@ mod app;
 mod explorer;
 mod export;
 mod grid;
+mod history;
 mod jobs;
 mod ui;
 
@@ -18,6 +19,8 @@ use base64::Engine as _;
 use crossterm::event::{self, Event, KeyEventKind};
 use zed_db_client_core::Client;
 use zed_db_proto::{CatalogReply, ClientKind, Request, Response, paths::Paths};
+
+pub use crate::history::summary as history_summary;
 
 use crate::app::{App, Effect, View};
 
@@ -71,7 +74,13 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, paths: &Paths) -> R
         if key.kind != KeyEventKind::Press {
             continue;
         }
-        match app.key(key) {
+        let view = app.view;
+        let effect = app.key(key);
+        if app.view != view {
+            // Show what the new view holds without waiting.
+            polled = None;
+        }
+        match effect {
             None => {}
             Some(Effect::ReadSettings) => {
                 match jobs::settings() {
@@ -105,7 +114,8 @@ async fn refresh(app: &mut App, daemon: &mut Option<Client>, paths: &Paths) {
     if daemon.is_none() {
         // With no daemon there are no results, but the explorer needs one to
         // read the catalogs cached on disk.
-        *daemon = if app.view == View::Explorer {
+        // The history needs one too, to read its file.
+        *daemon = if app.view != View::Results {
             jobs::connect(paths).await.ok()
         } else {
             Client::connect(paths, ClientKind::Tui).await.ok().flatten()
@@ -125,6 +135,16 @@ async fn refresh(app: &mut App, daemon: &mut Option<Client>, paths: &Paths) {
             app.connected = false;
             *daemon = None;
             return;
+        }
+    }
+    if app.view == View::History {
+        let request = Request::History {
+            source: None,
+            search: String::new(),
+            limit: history::SHOWN,
+        };
+        if let Ok(Response::History(entries)) = client.request(request).await {
+            app.history.set(entries);
         }
     }
     if app.view == View::Explorer {

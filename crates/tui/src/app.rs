@@ -9,6 +9,7 @@ use crate::{
     explorer::{self, Explorer, Target, Template},
     export::{self, Format},
     grid::Grid,
+    history::History,
 };
 
 const MAX_TABS: usize = 10;
@@ -54,6 +55,9 @@ pub enum Overlay {
         text: String,
         scroll: u16,
     },
+    HistorySearch {
+        before: String,
+    },
     ExplorerSearch {
         before: String,
     },
@@ -68,6 +72,7 @@ pub enum View {
     #[default]
     Results,
     Explorer,
+    History,
 }
 
 /// Something that talks to a database, run without blocking the screen.
@@ -125,6 +130,7 @@ pub struct App {
     pub connected: bool,
     pub view: View,
     pub explorer: Explorer,
+    pub history: History,
     /// Typed passwords, kept only while the grid runs.
     pub passwords: HashMap<String, Secret>,
     /// Rows the grid showed when last drawn, for paging.
@@ -143,6 +149,7 @@ impl Default for App {
             connected: false,
             view: View::default(),
             explorer: Explorer::default(),
+            history: History::default(),
             passwords: HashMap::new(),
             page_rows: 10,
             seen: (0, 0),
@@ -267,6 +274,14 @@ impl App {
         match key.code {
             KeyCode::Char('q') => return Some(Effect::Quit),
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
+            KeyCode::Char('R') => {
+                self.view = if self.view == View::History {
+                    View::Results
+                } else {
+                    View::History
+                };
+            }
+            _ if self.view == View::History => return self.history_key(key),
             KeyCode::Char('b') => {
                 if self.view == View::Explorer {
                     self.view = View::Results;
@@ -283,6 +298,43 @@ impl App {
                 self.active = (self.active + self.tabs.len() - 1) % self.tabs.len();
             }
             _ => return self.grid_key(key, control),
+        }
+        None
+    }
+
+    fn history_key(&mut self, key: KeyEvent) -> Option<Effect> {
+        let page = self.page_rows.max(1);
+        let cursor = self.history.cursor;
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => self.history.move_to(cursor.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => self.history.move_to(cursor + 1),
+            KeyCode::PageUp => self.history.move_to(cursor.saturating_sub(page)),
+            KeyCode::PageDown => self.history.move_to(cursor + page),
+            KeyCode::Char('g') | KeyCode::Home => self.history.move_to(0),
+            KeyCode::Char('G') | KeyCode::End => self.history.move_to(usize::MAX),
+            KeyCode::Enter | KeyCode::Char('v') => {
+                let entry = self.history.current()?;
+                self.overlay = Some(Overlay::Text {
+                    title: entry.source.clone(),
+                    text: entry.statement.clone(),
+                    scroll: 0,
+                });
+            }
+            KeyCode::Char('y') => {
+                let text = self.history.current()?.statement.clone();
+                return Some(Effect::Copy {
+                    text,
+                    what: "the statement".into(),
+                });
+            }
+            KeyCode::Char('/') => {
+                self.overlay = Some(Overlay::HistorySearch {
+                    before: self.history.filter.clone(),
+                });
+            }
+            KeyCode::Esc => self.history.search(String::new()),
+            KeyCode::Char('b') => self.view = View::Results,
+            _ => {}
         }
         None
     }
@@ -532,12 +584,25 @@ impl App {
                     self.explorer.filter = before;
                     self.explorer.rebuild();
                 }
+                Overlay::HistorySearch { before } => self.history.search(before),
                 _ => {}
             }
             return None;
         }
         match &mut overlay {
             Overlay::Help => return None,
+            Overlay::HistorySearch { .. } => {
+                let mut filter = self.history.filter.clone();
+                match key.code {
+                    KeyCode::Enter => return None,
+                    KeyCode::Backspace => {
+                        filter.pop();
+                    }
+                    KeyCode::Char(c) => filter.push(c),
+                    _ => {}
+                }
+                self.history.search(filter);
+            }
             Overlay::ExplorerSearch { .. } => {
                 match key.code {
                     KeyCode::Enter => return None,

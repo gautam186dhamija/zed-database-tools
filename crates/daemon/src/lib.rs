@@ -2,6 +2,7 @@
 
 mod catalogs;
 mod files;
+mod history;
 mod results;
 mod sessions;
 mod tunnels;
@@ -13,7 +14,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, Result};
@@ -24,9 +25,9 @@ use interprocess::local_socket::{
 use tokio::{io::AsyncReadExt as _, sync::Notify, time::Instant};
 use zed_db_drivers::{Canceller, Statement};
 use zed_db_proto::{
-    AccessMode, ClientKind, Dialect, Envelope, ErrorCode, ExecuteRequest, Execution, Outcome,
-    PROTOCOL_VERSION, Parameters, Request, Response, ResultInfo, RpcError, paths::Paths,
-    read_frame, write_frame,
+    AccessMode, ClientKind, Dialect, Envelope, ErrorCode, ExecuteRequest, Execution, HistoryEntry,
+    HistoryResult, Outcome, PROTOCOL_VERSION, Parameters, Request, Response, ResultInfo, RpcError,
+    paths::Paths, read_frame, write_frame,
 };
 
 use crate::{
@@ -55,6 +56,7 @@ struct State {
     tunnels: Arc<tunnels::Tunnels>,
     catalogs: Arc<Catalogs>,
     results: Results,
+    history: history::History,
 }
 
 /// Runs until shut down or idle. Returns immediately if another daemon is
@@ -114,6 +116,7 @@ async fn serve(options: &Options) -> Result<()> {
         )),
         tunnels,
         results: Results::default(),
+        history: history::History::new(paths.state_dir.join("history.jsonl")),
     });
     tracing::info!(pid = std::process::id(), "daemon started");
 
@@ -280,6 +283,15 @@ async fn handle(
             offset,
             limit,
         } => Ok(Response::Rows(state.results.page(exec_id, offset, limit))),
+        Request::History {
+            source,
+            search,
+            limit,
+        } => Ok(Response::History(state.history.find(
+            source.as_deref(),
+            &search,
+            usize::try_from(limit).unwrap_or(usize::MAX),
+        ))),
         Request::RefreshCatalog(connection) => state
             .catalogs
             .refresh(&connection)
@@ -308,6 +320,16 @@ async fn execute(
         return Err(RpcError::new(ErrorCode::ReadOnly, "agents may only read"));
     }
     let mut statement = resolve_statement(&request).await?;
+    let written = statement.clone();
+    // An agent cannot leave its statements unrecorded.
+    let record = request.record || client == ClientKind::Mcp;
+    let origin = match client {
+        ClientKind::Mcp => format!(
+            "agent {}",
+            request.path.strip_prefix("mcp://").unwrap_or_default()
+        ),
+        ClientKind::Tui | ClientKind::Cli | ClientKind::Lsp => "you".to_owned(),
+    };
     // Filled in first, so everything below judges what will really run.
     if request.parameters != Parameters::AsWritten {
         let names = zed_db_sql_assist::parameter_names(&statement, request.dialect);
@@ -434,6 +456,28 @@ async fn execute(
         }
         Outcome::Failed(error) => {
             tracing::info!(exec_id, code = ?error.code, elapsed_ms, "statement failed");
+        }
+    }
+    if record {
+        let entry = HistoryEntry {
+            at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs()),
+            source: source_name.clone(),
+            origin,
+            mode,
+            statement: history::kept(&written),
+            result: match &executed.outcome {
+                Outcome::Rows(rows) => {
+                    HistoryResult::Rows(rows.affected.unwrap_or(rows.total_rows))
+                }
+                Outcome::Failed(error) => HistoryResult::Failed(error.code.clone()),
+            },
+            elapsed_ms,
+        };
+        // A full disk must not make a statement that ran look as if it failed.
+        if let Err(error) = state.history.add(&entry) {
+            tracing::warn!(exec_id, "cannot record the statement: {error:#}");
         }
     }
     if let Some(due) = executed.catalog_due {
