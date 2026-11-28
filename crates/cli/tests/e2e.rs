@@ -7,7 +7,6 @@ mod common;
 
 use std::{
     io::{BufRead as _, BufReader, Read as _, Write as _},
-    path::PathBuf,
     process::{Child, ChildStdin, ChildStdout, Stdio},
 };
 
@@ -161,7 +160,8 @@ fn daemon_files_are_private_and_stop_removes_the_socket() {
     let file = sandbox.sql_file("select 1");
     sandbox.run_task(&file, "1", &[]);
     let paths = sandbox.paths();
-    let mode = |path: PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let mode =
+        |path: std::path::PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(paths.runtime_dir.clone()), 0o700);
     assert_eq!(mode(paths.state_dir.clone()), 0o700);
     assert_eq!(mode(paths.socket()), 0o600);

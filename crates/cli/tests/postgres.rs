@@ -255,18 +255,37 @@ fn a_transaction_spans_runs_from_one_file_only() {
     assert!(stop.contains("rolling back 1 open transaction"), "{stop}");
 }
 
+/// Starts a daemon that exits after one idle second. The one just stopped may
+/// still hold the lock, in which case a replacement gives up, so this retries
+/// until the new process is the one answering.
+fn short_lived_daemon(sandbox: &Sandbox) -> std::process::Child {
+    let started = Instant::now();
+    loop {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "daemon did not start"
+        );
+        let mut daemon = sandbox
+            .command(&["daemon", "run", "--idle-timeout-secs", "1"])
+            .spawn()
+            .unwrap();
+        while daemon.try_wait().unwrap().is_none() {
+            let status = text(&sandbox.output(&["daemon", "status"]).stdout);
+            if status.contains(&format!("pid {}", daemon.id())) {
+                return daemon;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
 #[test]
 fn an_open_transaction_keeps_the_daemon_alive() {
     let Some(db) = Database::new("t_idle") else {
         return;
     };
     db.sandbox.output(&["daemon", "stop"]);
-    let mut daemon = db
-        .sandbox
-        .command(&["daemon", "run", "--idle-timeout-secs", "1"])
-        .spawn()
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(200));
+    let mut daemon = short_lived_daemon(&db.sandbox);
     db.write("begin");
     std::thread::sleep(Duration::from_secs(3));
     assert!(
