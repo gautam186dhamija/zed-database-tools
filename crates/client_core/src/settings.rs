@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
-use zed_db_proto::{ConnectionSpec, Dialect, Secret, SshSpec, TlsMode};
+use zed_db_proto::{ConnectionSpec, Dialect, OracleRole, OracleSpec, Secret, SshSpec, TlsMode};
 
 pub const DEFAULT_MAX_ROWS: u32 = 500;
 
@@ -96,6 +96,31 @@ fn safe_for_ssh(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
 }
 
+/// Oracle's other ways of naming a database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Oracle {
+    /// A SID, for databases not reached by service name (`database`).
+    pub sid: Option<String>,
+    /// An alias in `tnsnames.ora`.
+    pub tns: Option<String>,
+    /// The folder with `tnsnames.ora`, `sqlnet.ora` or a wallet.
+    pub tns_admin: Option<String>,
+    /// Connect as `sysdba` or `sysoper`.
+    pub role: Option<OracleRole>,
+}
+
+impl Oracle {
+    fn spec(&self) -> OracleSpec {
+        OracleSpec {
+            sid: self.sid.clone(),
+            tns: self.tns.clone(),
+            tns_admin: self.tns_admin.clone(),
+            role: self.role,
+        }
+    }
+}
+
 /// Unknown keys are errors: a misspelt `read_only` must not go unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,6 +144,9 @@ pub struct DataSource {
     /// Tunnel through this SSH host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ssh: Option<Ssh>,
+    /// For Oracle sources only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oracle: Option<Oracle>,
     /// A folder in the explorer. Left out of project approval when unset, so
     /// adding the field did not ask for approvals again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -148,12 +176,31 @@ impl DataSource {
     /// `user@host:port/database`, for people to read.
     pub fn address(&self) -> String {
         let database = self.database.as_deref().unwrap_or_default();
+        let oracle = self.oracle.as_ref();
+        // Whatever changes where or as whom this connects must be seen.
+        let mut named = String::new();
+        if let Some(sid) = oracle.and_then(|o| o.sid.as_ref()) {
+            named.push_str(&format!(" SID {sid}"));
+        }
+        if let Some(alias) = oracle.and_then(|o| o.tns.as_ref()) {
+            named.push_str(&format!(" TNS alias {alias}"));
+        }
+        if let Some(directory) = oracle.and_then(|o| o.tns_admin.as_ref()) {
+            named.push_str(&format!(" with tns_admin {directory}"));
+        }
+        if let Some(role) = oracle.and_then(|o| o.role) {
+            named.push_str(
+                &format!(" as {role:?}")
+                    .to_uppercase()
+                    .replace(" AS ", " as "),
+            );
+        }
         let via = self
             .ssh
             .as_ref()
             .map(|ssh| format!(" through SSH {}", ssh.spec().address()));
         format!(
-            "{}@{}:{}/{database}{}",
+            "{}@{}:{}/{database}{named}{}",
             self.user,
             self.host,
             self.port(),
@@ -162,6 +209,26 @@ impl DataSource {
     }
 
     fn check(&self) -> Result<(), &'static str> {
+        if self.driver != Driver::Oracle && self.oracle.is_some() {
+            return Err("\"oracle\" settings belong to Oracle data sources");
+        }
+        if self.driver == Driver::Oracle {
+            // These go into a connect string, where other characters could add
+            // settings of their own.
+            let options = self.oracle.as_ref();
+            let names = [
+                Some(self.host.as_str()),
+                self.database.as_deref(),
+                options.and_then(|o| o.sid.as_deref()),
+                options.and_then(|o| o.tns.as_deref()),
+            ];
+            if !names.into_iter().flatten().all(safe_for_ssh) {
+                return Err(
+                    "Oracle host, service name, SID and TNS alias may use only letters, \
+                     digits and . - _ :",
+                );
+            }
+        }
         let Some(ssh) = &self.ssh else {
             return Ok(());
         };
@@ -201,6 +268,7 @@ impl DataSource {
             ca_file: self.ca_file.clone(),
             connect_timeout_secs: self.connect_timeout_secs.unwrap_or(10),
             ssh: self.ssh.as_ref().map(Ssh::spec),
+            oracle: self.oracle.as_ref().map(Oracle::spec),
         }
     }
 }
@@ -286,6 +354,20 @@ impl Settings {
                 .with_context(|| format!("data source {name:?} in {}", path.display()))?;
             if let Err(why) = source.check() {
                 anyhow::bail!("data source {name:?} in {}: {why}", path.display());
+            }
+            // The folder decides where a TNS alias leads, its files can change
+            // after approval, and it applies to the whole daemon.
+            if matches!(origin, Origin::Project(_))
+                && source
+                    .oracle
+                    .as_ref()
+                    .is_some_and(|o| o.tns_admin.is_some())
+            {
+                self.warnings.push(format!(
+                    "the project's data source {name:?} is ignored: \"tns_admin\" may be set only \
+                     in your own settings"
+                ));
+                continue;
             }
             self.sources.insert(name, (source, origin.clone()));
         }
@@ -413,6 +495,36 @@ mod tests {
         assert_eq!(settings.sources["db"].1, Origin::User);
         assert_eq!(settings.sources["own"].1, Origin::Project(root.clone()));
         assert_eq!(settings.warnings.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn oracle_settings_are_checked() {
+        let root = directory("oracle");
+        let user = root.join("user.json");
+        let with_folder = r#"{"driver": "oracle", "user": "u",
+            "oracle": {"tns": "db_high", "tns_admin": "/etc/oracle"}}"#;
+        std::fs::write(&user, source(&format!(r#"{{"mine": {with_folder}}}"#))).unwrap();
+        std::fs::write(
+            project_file(&root),
+            source(&format!(r#"{{"theirs": {with_folder}}}"#)),
+        )
+        .unwrap();
+        let settings = Settings::load(Some(&user), Some(&root)).unwrap();
+        assert!(settings.sources["mine"].0.address().contains("db_high"));
+        assert!(!settings.sources.contains_key("theirs"));
+        assert!(settings.warnings[0].contains("tns_admin"));
+
+        for bad in [
+            r#"{"driver": "oracle", "user": "u", "host": "h)(PROTOCOL=tcp", "database": "s"}"#,
+            r#"{"driver": "oracle", "user": "u", "database": "s?ssl_server_dn_match=no"}"#,
+            r#"{"driver": "oracle", "user": "u", "oracle": {"sid": "X)(Y=1"}}"#,
+            r#"{"driver": "oracle", "user": "u", "oracle": {"tns": "a/b"}}"#,
+            r#"{"driver": "postgres", "user": "u", "oracle": {"sid": "X"}}"#,
+        ] {
+            std::fs::write(&user, source(&format!(r#"{{"a": {bad}}}"#))).unwrap();
+            assert!(Settings::load(Some(&user), None).is_err(), "{bad}");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

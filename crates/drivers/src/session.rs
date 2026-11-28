@@ -2,11 +2,12 @@
 
 use zed_db_proto::{AccessMode, Catalog, ConnectionSpec, Dialect, Outcome, TxState};
 
-use crate::{DriverError, Statement, mysql, postgres};
+use crate::{DriverError, Statement, mysql, oracle, postgres};
 
 pub enum Session {
     Postgres(Box<postgres::Session>),
     MySql(Box<mysql::Session>),
+    Oracle(Box<oracle::Session>),
 }
 
 /// Cancels the running statement from another task.
@@ -14,6 +15,7 @@ pub enum Session {
 pub enum Canceller {
     Postgres(postgres::Canceller),
     MySql(mysql::Canceller),
+    Oracle(oracle::Canceller),
 }
 
 impl Canceller {
@@ -21,6 +23,7 @@ impl Canceller {
         match self {
             Self::Postgres(canceller) => canceller.cancel().await,
             Self::MySql(canceller) => canceller.cancel().await,
+            Self::Oracle(canceller) => canceller.cancel().await,
         }
     }
 }
@@ -31,6 +34,7 @@ macro_rules! each {
         match $session {
             Session::Postgres($driver) => $call,
             Session::MySql($driver) => $call,
+            Session::Oracle($driver) => $call,
         }
     };
 }
@@ -56,7 +60,9 @@ impl Session {
             Dialect::MySql => mysql::Session::connect_through(spec, forwarded, mode)
                 .await
                 .map(|session| Self::MySql(Box::new(session))),
-            Dialect::Oracle => Err(DriverError::Connect("Oracle is not supported yet".into())),
+            Dialect::Oracle => oracle::Session::connect_through(spec, forwarded, mode)
+                .await
+                .map(|session| Self::Oracle(Box::new(session))),
         }
     }
 
@@ -73,6 +79,7 @@ impl Session {
         match self {
             Self::Postgres(session) => session.is_closed(),
             Self::MySql(session) => session.is_closed().await,
+            Self::Oracle(session) => session.is_closed().await,
         }
     }
 
@@ -80,6 +87,7 @@ impl Session {
         match self {
             Self::Postgres(session) => Canceller::Postgres(session.canceller()),
             Self::MySql(session) => Canceller::MySql(session.canceller()),
+            Self::Oracle(session) => Canceller::Oracle(session.canceller()),
         }
     }
 

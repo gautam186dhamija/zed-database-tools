@@ -25,6 +25,16 @@
             "database": "zdbtest",
             "user": "root",
             "password": "prompt"
+          },
+          // From scripts/test-oracle.sh. Its password is: zdbtest
+          "playground_oracle": {
+            "driver": "oracle",
+            "host": "127.0.0.1",
+            "port": 55521,
+            "database": "FREEPDB1",
+            "user": "zdb",
+            "tls": "disable",
+            "password": "prompt"
           }
         }
       }

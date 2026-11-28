@@ -29,6 +29,7 @@ fn spec() -> Option<ConnectionSpec> {
         ca_file: None,
         connect_timeout_secs: 10,
         ssh: None,
+        oracle: None,
     })
 }
 

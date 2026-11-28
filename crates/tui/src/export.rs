@@ -4,7 +4,9 @@ use std::io::Write as _;
 
 use zed_db_proto::{Column, Dialect};
 
-use crate::grid::{Row, is_numeric};
+use zed_db_proto::is_numeric_type;
+
+use crate::grid::Row;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -128,7 +130,7 @@ fn json_value(column: &Column, value: Option<&str>) -> String {
             _ => false,
         },
         "json" | "jsonb" => true,
-        name => is_numeric(name),
+        name => is_numeric_type(name),
     };
     // `NaN` and `Infinity` are not JSON, and neither is a value cut short.
     if embeds && serde_json::from_str::<serde::de::IgnoredAny>(value).is_ok() {
@@ -219,7 +221,7 @@ fn insert(data: &Data, dialect: Dialect) -> String {
                 .map(|(value, column)| match value {
                     None => "NULL".into(),
                     Some(value)
-                        if is_numeric(&column.type_name)
+                        if is_numeric_type(&column.type_name)
                             && value.parse::<f64>().is_ok_and(f64::is_finite) =>
                     {
                         (*value).to_owned()

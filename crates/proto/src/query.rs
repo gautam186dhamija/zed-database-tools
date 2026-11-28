@@ -61,6 +61,25 @@ impl SshSpec {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OracleRole {
+    Sysdba,
+    Sysoper,
+}
+
+/// How to reach an Oracle database, beyond host, port and service name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OracleSpec {
+    /// A SID, for databases not reached by service name.
+    pub sid: Option<String>,
+    /// An alias from `tnsnames.ora`, which then says where to connect.
+    pub tns: Option<String>,
+    /// The folder holding `tnsnames.ora`, `sqlnet.ora` or a wallet.
+    pub tns_admin: Option<String>,
+    pub role: Option<OracleRole>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionSpec {
     /// The data source name, for messages and logs.
@@ -79,6 +98,7 @@ pub struct ConnectionSpec {
     pub connect_timeout_secs: u32,
     /// Reach the server through this SSH host.
     pub ssh: Option<SshSpec>,
+    pub oracle: Option<OracleSpec>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -191,4 +211,17 @@ pub struct RowPage {
     pub offset: u64,
     /// May hold fewer rows than asked for.
     pub rows: Vec<Vec<Option<String>>>,
+}
+
+/// Whether a column of this type holds numbers, which are aligned to the right.
+pub fn is_numeric_type(type_name: &str) -> bool {
+    matches!(
+        type_name,
+        "int2" | "int4" | "int8" | "numeric" | "float4" | "float8" | "oid"
+            // MySQL and MariaDB.
+            | "tinyint" | "smallint" | "mediumint" | "int" | "bigint" | "decimal" | "float"
+            | "double"
+            // Oracle.
+            | "number" | "binary_float" | "binary_double"
+    )
 }

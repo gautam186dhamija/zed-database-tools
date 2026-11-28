@@ -11,13 +11,14 @@ use ratatui::{
 use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 use zed_db_client_core::safe_text::{block, line};
 use zed_db_proto::ResultInfo;
+use zed_db_proto::is_numeric_type;
 
 use crate::{
     EXPLORER_PATH,
     app::{App, Overlay, Tab, View},
     explorer::{Explorer, Target},
     export::Format,
-    grid::{Grid, is_numeric, prefix},
+    grid::{Grid, prefix},
 };
 
 const SEPARATOR: &str = " │ ";
@@ -250,7 +251,7 @@ fn table(grid: &mut Grid, width: usize, height: usize) -> Vec<Line<'static>> {
             }
             let (text, mut style) = match row.get(*column).and_then(Option::as_deref) {
                 Some(value) => {
-                    let numeric = is_numeric(&grid.info.columns[*column].type_name);
+                    let numeric = is_numeric_type(&grid.info.columns[*column].type_name);
                     let text = line(prefix(value, *width * 4 + 8));
                     (cell(&text, *width, numeric), Style::new())
                 }

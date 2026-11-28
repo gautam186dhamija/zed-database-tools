@@ -114,7 +114,7 @@ fn statements_run_and_read_only_is_the_default_without_a_terminal() {
     assert_has(&hidden, "blocked in a read-only session");
     assert_has(
         &run(&sandbox, "select count(*) as kept from t_cli.t", &[]),
-        "kept\n────\n2\n",
+        "kept\n────\n   2\n",
     );
 
     let failed = run(&sandbox, "select nme from t_cli.t", &[]);
@@ -133,7 +133,7 @@ fn a_transaction_spans_runs_from_one_file() {
         assert!(ran.ok, "{sql}: {}", ran.out);
     }
     let ran = run(&sandbox, "select count(*) as kept from t_cli_tx.t", &[]);
-    assert_has(&ran, "kept\n────\n0\n");
+    assert_has(&ran, "kept\n────\n   0\n");
 }
 
 #[test]

@@ -90,10 +90,6 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         )
     })?;
     anyhow::ensure!(
-        source.driver != Driver::Oracle,
-        "Oracle data sources cannot run statements yet"
-    );
-    anyhow::ensure!(
         source.driver.dialect() == dialect,
         "this file is {} but the data source {name:?} is {}: change the file's language or \
          choose another source",

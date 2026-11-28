@@ -294,12 +294,9 @@ impl Tree<'_> {
     fn source(&mut self, depth: usize, index: usize, source: &Source) {
         self.dialect = source.definition.driver.dialect();
         let id = format!("source\u{1}{}", source.name);
-        let mut detail = format!(
-            "{:?} · {}",
-            source.definition.driver,
-            source.definition.address()
-        )
-        .to_lowercase();
+        // Only the driver's name: database names can differ by case alone.
+        let driver = format!("{:?}", source.definition.driver).to_lowercase();
+        let mut detail = format!("{driver} · {}", source.definition.address());
         if source.definition.read_only {
             detail.push_str(" · read-only");
         }

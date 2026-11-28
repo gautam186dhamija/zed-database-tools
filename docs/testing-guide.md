@@ -111,3 +111,18 @@ After Feature 8, run these two with ▶, read-write:
 | 9.2 | In `demo.mysql`, type `select * from books b join ` | The join to `authors` with its `ON` is offered first | |
 | 9.3 | `zed-db ui`, then `b`, `r` on the MySQL source, and expand it | `zdbtest` first, with tables, columns and keys | |
 | 9.4 | On a table press `Enter` | Its rows open in the grid | |
+
+## Feature 10 — Oracle: running statements (the Oracle pull request)
+[Instant Client](oracle.md) is already installed on the development machine. Run `scripts/test-oracle.sh` (with
+Docker; the first start takes a few minutes and about 2 GB of memory), run `zed-db daemon stop`, then open
+`playground/demo.pls`. Password: `zdbtest`.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 10.1 | `zed-db self-check` | The `oracle:` line shows the Instant Client folder | |
+| 10.2 | ▶ the `q'[it's;]'` statement | A result headed `playground_oracle · Oracle 23…`, showing `it's;` | |
+| 10.3 | ▶ the `sysdate` statement | An ISO date, `1.5` and `00FF` | |
+| 10.4 | Select the whole `BEGIN … /` block, `task: spawn` → **Database: run statement**, choosing read-write | `hello from PL/SQL` appears as a notice | |
+| 10.5 | The same block, choosing read-only | Refused: PL/SQL blocks are not allowed | |
+| 10.6 | ▶ the `CREATE TABLE`, read-only | Refused: blocked in a read-only session | |
+| 10.7 | `zed-db ui` after 10.3 | The result opens in the grid, numbers aligned right | |

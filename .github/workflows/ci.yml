@@ -58,6 +58,28 @@ jobs:
       - run: cargo test --locked -p zed-db-drivers --test mysql -- --nocapture
       - run: cargo test --locked -p zed-db-cli --test mysql -- --nocapture
 
+  oracle:
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - name: Install Oracle Instant Client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libaio1t64
+          sudo ln -sf /usr/lib/x86_64-linux-gnu/libaio.so.1t64 /usr/lib/x86_64-linux-gnu/libaio.so.1
+          mkdir -p "$HOME/.local/opt/oracle"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/client.zip" \
+            https://download.oracle.com/otn_software/linux/instantclient/instantclient-basiclite-linuxx64.zip
+          unzip -q "$RUNNER_TEMP/client.zip" -d "$HOME/.local/opt/oracle"
+          # For the tests that load the client themselves; the daemon finds it.
+          echo "ZDB_TEST_ORACLE_CLIENT=$(echo "$HOME"/.local/opt/oracle/instantclient*)" >> "$GITHUB_ENV"
+      - name: Start Oracle Database Free
+        run: scripts/test-oracle.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - run: LD_LIBRARY_PATH="$ZDB_TEST_ORACLE_CLIENT" cargo test --locked -p zed-db-drivers --test oracle --test oracle_tns -- --nocapture
+      - run: cargo test --locked -p zed-db-cli --test oracle -- --nocapture
+
   extension:
     timeout-minutes: 10
     runs-on: ubuntu-latest

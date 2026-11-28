@@ -46,7 +46,7 @@ Estimates are the full task sizes, so partly done tasks (`[~]`) need less.
 | **3** | Database explorer | E7-11 | 4 d | Needs the schema cache (priority 1) and the TUI shell (priority 2) |
 | **4** | Everyday connections: SSH tunnels, system keyring, Unix sockets | E2-05 → E1-05 (keyring) → E2-10 | 5.5 d | **Move to the top if your databases are only reachable over SSH** |
 | **5** | MySQL and MariaDB | E2-01 → E2-03 → E3-02 | 10 d | Settles the shared driver interface on a second database. Needs its own read-only rules (E10-01, E10-02) |
-| **6** | Oracle | E2-04 → E3-03 | 10 d | Needs Oracle Instant Client installed first (not yet downloaded) |
+| **6** | Oracle | E2-04 → E3-03 | 10 d | Needs Oracle Instant Client ([setup](docs/oracle.md)) |
 | **7** | Writing to production from ▶, and `COPY` | E6-02 → E6-12 → E2-09 | 5 d | Both have a workaround: `zed-db run --read-write`, or another client for `COPY` |
 
 All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not listed here (such as agent-native and hardening) are not ranked by this table.
@@ -76,14 +76,15 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** Tested on PG 14 and 17: TLS modes, notices, cancel, transaction state, read-only ([ADR-003](docs/adr/003-read-only-enforcement.md)). **Missing:** portals (large results are read fully, then cut), startup SQL, PG 12/16 runs. Unix sockets untested.
 - [~] **E2-03 · MySQL/MariaDB driver** (TLS, socket, warnings, KILL QUERY, unbuffered stream + spill, read-only) · 5d · E2-01 — AC: A15 + same as above on MySQL 5.7/8.4 and MariaDB 11.
   **Status:** TLS, socket (through a relay), warnings, KILL QUERY and read-only, tested on MySQL 5.7, 8.4 and MariaDB 11 ([guide](docs/mysql.md)). **Missing:** streaming to disk (large results are read fully, then cut), TLS to MySQL 5.7, bodies containing `;`.
-- [ ] **E2-04 · Oracle driver** (ODPI-C runtime load, EZConnect/SID/Service/TNS/Wallet, roles, DBMS_OUTPUT, break, NLS) · 6d · E2-01 — AC: A12–A14, A17 on 19c and 23ai Free. Missing Instant Client gives a clear `DriverUnavailable` message with a setup link.
+- [~] **E2-04 · Oracle driver** (ODPI-C runtime load, EZConnect/SID/Service/TNS/Wallet, roles, DBMS_OUTPUT, break, NLS) · 6d · E2-01 — AC: A12–A14, A17 on 19c and 23ai Free. Missing Instant Client gives a clear `DriverUnavailable` message with a setup link.
+  **Status:** Runs statements: service name, SID, TNS alias, SYSDBA, forwarded port, `DBMS_OUTPUT`, cancel, ISO dates, missing-client message with setup link; tested on 23ai Free only ([guide](docs/oracle.md), [ADR-005](docs/adr/005-oracle-read-only.md)). **Missing:** wallets and TCPS (settings pass through, untested), `SYSOPER` untested, SSH tunnel not tried end to end, 19c, macOS and Windows.
 - [~] **E2-05 · SSH tunnel manager** · 3d · E1-06 — AC: A08 (key, agent, password). Unknown host key prompts. A mismatch fails.
   **Status:** Through the system `ssh` ([ADR-004](docs/adr/004-ssh-through-system-client.md)): keys and agent, tested against a real SSH server, including unknown and changed host keys, TLS and cancel. **Missing:** SSH password login; an unknown key gives instructions instead of a prompt.
 - [ ] **E2-06 · Type mapping golden tests** (all common types × 3 dialects) · 2d · E2-02..04 — AC: E22.
 - [~] **E2-07 · Test connection & `zed-db source test/list`** · 1d · E2-02..04 — AC: A03.
   **Status:** `zed-db sources` lists sources. **Missing:** connection test command.
 - [~] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
-  **Status:** CI job for PG 14 and 17 using Docker and a script. **Missing:** MySQL and Oracle.
+  **Status:** CI jobs for PostgreSQL 14 and 17, MySQL 5.7 and 8.4, MariaDB 11 and Oracle 23ai Free, using Docker and scripts rather than testcontainers.
 - [ ] **E2-09 · `COPY` support** (`COPY … TO STDOUT` / `FROM STDIN` with local files) · 2d · E2-02, E6-01 — AC: export and import round-trip. Cancellable. `COPY FROM` is blocked in read-only sessions.
 - [x] **E2-10 · PostgreSQL over Unix sockets: tests and fixes** · 0.5d · E2-02 — AC: connect, query and cancel through a socket, covered in CI on Linux.
   **Status:** Tested through a socket relay to the test server, whose own socket is inside its container.
@@ -105,9 +106,9 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E4-02 · Error-tolerant lexer + fuzzing** · 3d · E4-01
   **Status:** A lexer with positions that accepts unfinished input, tested at every cursor position of a broken sample. **Missing:** fuzzing.
 - [~] **E4-03 · Statement splitter** (PG `$$`, MySQL `DELIMITER`, Oracle `/` and SQL*Plus) + incremental · 4d · E4-02 — AC: C04. Corpus of ≥ 150 tricky cases passes.
-  **Status:** Splits statements with quotes, comments, PG `$$` and Oracle `q'…'`. **Missing:** MySQL `DELIMITER`, Oracle `/` and PL/SQL, incremental splitting, the 150-case corpus.
+  **Status:** Splits statements with quotes, comments, PG `$$`, Oracle `q'…'`, and Oracle PL/SQL units ended by `/`. **Missing:** MySQL `DELIMITER`, incremental splitting, the 150-case corpus.
 - [~] **E4-04 · Classifier + param extraction** · 2d · E4-03 — AC: C10 groundwork, C19 groundwork.
-  **Status:** PostgreSQL statement classes for read-only and transaction handling. **Missing:** parameter extraction, MySQL and Oracle.
+  **Status:** Statement classes for read-only and transaction handling for PostgreSQL, MySQL and Oracle. **Missing:** parameter extraction.
 - [~] **E4-05 · Skeleton parser & completion context** · 5d · E4-03
   **Status:** Token-based reading of the half-typed statement (PostgreSQL). **Missing:** a skeleton parser: subquery scoping, columns of `WITH` queries and subqueries.
 - [~] **E4-06 · Completion engine + ranking + FK joins** · 4d · E4-05, E3-04 — AC: D02–D05. p95 < 30 ms on the 100k-column catalog.
@@ -179,9 +180,9 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 
 ### Epic E10 · Read-only connections (M1 + M3)
 - [~] **E10-01 · Read-only statement guard** (allow/deny classes, protect RO session variables, fail closed) · 2d · E4-04 — AC: corpus of ≥ 200 statements per dialect passes. Unparseable input is blocked in RO.
-  **Status:** PostgreSQL and MySQL guards, fail closed ([ADR-003](docs/adr/003-read-only-enforcement.md)), each against over 200 statements (about half are distinct forms; the rest vary the table). **Missing:** Oracle.
+  **Status:** PostgreSQL, MySQL and Oracle guards, fail closed ([ADR-003](docs/adr/003-read-only-enforcement.md)), each against over 200 statements (many are one form repeated over different table names). **Missing:** review of the corpora by a second person; fuzzing.
 - [~] **E10-02 · Server-level RO per dialect + `set_access_mode` + strength reporting** · 2d · E2-02..04 — AC: a side-effecting function in a SELECT fails on PG/MySQL. Oracle starts every tx with `SET TRANSACTION READ ONLY`. RO→RW with an open tx is refused.
-  **Status:** PostgreSQL and MySQL server-side enforcement; a function that writes fails on both. **Missing:** Oracle, switching modes, strength reporting.
+  **Status:** Server-side enforcement for all three; a function that writes fails. Oracle 23 also refuses autonomous writes, except by a function written to defeat it ([ADR-005](docs/adr/005-oracle-read-only.md)); before 23 it does not. **Missing:** switching modes, strength reporting beyond the Oracle header note, a test on an Oracle older than 23.
 - [~] **E10-03 · `Connect{mode}`, `SetAccessMode` RPC, prod default RO, non-TTY CLI default RO** · 1d · E10-02 — AC: A19, A30–A32.
   **Status:** Production default and no-terminal default are read-only. **Missing:** connect and switch-mode requests.
 - [ ] **E10-04 · RO UX:** TUI badge/explorer `R`/toggle, LSP header hint + blocked diagnostic + code actions, CLI flags, console `mode=ro` · 2d · E10-03, E7-01, E6-10

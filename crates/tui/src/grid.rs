@@ -2,6 +2,7 @@
 //! columns, cursor and selection. No drawing happens here.
 
 use std::{cmp::Ordering, ops::RangeInclusive};
+use zed_db_proto::is_numeric_type;
 
 use unicode_width::UnicodeWidthStr as _;
 use zed_db_client_core::safe_text::line;
@@ -13,16 +14,6 @@ pub const MAX_WIDTH: usize = 60;
 const WIDTH_SAMPLE: usize = 200;
 
 pub type Row = Vec<Option<String>>;
-
-pub fn is_numeric(type_name: &str) -> bool {
-    matches!(
-        type_name,
-        "int2" | "int4" | "int8" | "numeric" | "float4" | "float8" | "oid"
-            // MySQL and MariaDB.
-            | "tinyint" | "smallint" | "mediumint" | "int" | "bigint" | "decimal" | "float"
-            | "double"
-    )
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sort {
@@ -96,7 +87,7 @@ impl Grid {
         // A cut-off number reads as a different number, so these columns
         // grow to fit every row.
         for (column, width) in self.widths.iter_mut().enumerate() {
-            if is_numeric(&self.info.columns[column].type_name) {
+            if is_numeric_type(&self.info.columns[column].type_name) {
                 let longest = self.rows[from..]
                     .iter()
                     .filter_map(|row| row.get(column)?.as_ref())
@@ -228,7 +219,7 @@ impl Grid {
                 .info
                 .columns
                 .get(sort.column)
-                .is_some_and(|c| is_numeric(&c.type_name));
+                .is_some_and(|c| is_numeric_type(&c.type_name));
             let rows = &self.rows;
             self.order.sort_by(|a, b| {
                 let value =
@@ -310,7 +301,7 @@ impl Grid {
             self.info
                 .columns
                 .get(*c)
-                .is_some_and(|c| is_numeric(&c.type_name))
+                .is_some_and(|c| is_numeric_type(&c.type_name))
         });
         if !numeric || values.is_empty() {
             return Some(summary);

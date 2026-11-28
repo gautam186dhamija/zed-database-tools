@@ -4,10 +4,9 @@ use std::fmt::Write as _;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr as _};
 pub use zed_db_client_core::safe_text::{block, line};
-use zed_db_proto::{DatabaseError, Execution, Outcome, QueryResult, TxState};
+use zed_db_proto::{DatabaseError, Execution, Outcome, QueryResult, TxState, is_numeric_type};
 
 const MAX_COLUMN_WIDTH: usize = 60;
-const NUMERIC: &[&str] = &["int2", "int4", "int8", "numeric", "float4", "float8", "oid"];
 
 fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
@@ -92,7 +91,7 @@ fn table(result: &QueryResult) -> String {
                 && result
                     .columns
                     .get(index)
-                    .is_some_and(|column| NUMERIC.contains(&column.type_name.as_str()));
+                    .is_some_and(|column| is_numeric_type(&column.type_name));
             pad(&mut text, cell, *width, right);
         }
         out.push_str(text.trim_end());

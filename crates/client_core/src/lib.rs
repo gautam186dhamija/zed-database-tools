@@ -1,6 +1,7 @@
 //! Connects to the daemon, starting it when necessary.
 
 pub mod access;
+pub mod oracle;
 pub mod safe_text;
 pub mod secrets;
 pub mod settings;
@@ -154,6 +155,7 @@ fn spawn_daemon(executable: &Path) -> Result<()> {
         .stderr(Stdio::null());
     // Do not keep the caller's directory in use.
     command.current_dir(std::env::temp_dir());
+    oracle::prepare(&mut command);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

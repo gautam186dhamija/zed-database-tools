@@ -1,6 +1,7 @@
-//! Database drivers: PostgreSQL, and MySQL or MariaDB.
+//! Database drivers: PostgreSQL, MySQL or MariaDB, and Oracle.
 
 pub mod mysql;
+pub mod oracle;
 pub mod postgres;
 mod session;
 mod tls;

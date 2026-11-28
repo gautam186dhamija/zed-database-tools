@@ -17,6 +17,7 @@ tokio-postgres = "0.7.18"
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 tracing.workspace = true
 mysql_async = { version = "0.37", default-features = false, features = ["default-rustls-ring"] }
+oracle = "0.6.3"
 
 [lints]
 workspace = true

@@ -98,6 +98,12 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
             println!("executable: {}", std::env::current_exe()?.display());
             println!("socket:     {}", paths.socket().display());
             println!("daemon log: {}", paths.daemon_log().display());
+            match zed_db_client_core::oracle::client_directory() {
+                Some(directory) => println!("oracle:     client in {}", directory.display()),
+                None => println!(
+                    "oracle:     Instant Client not found (only Oracle data sources need it)"
+                ),
+            }
             status(&paths).await
         }
     }

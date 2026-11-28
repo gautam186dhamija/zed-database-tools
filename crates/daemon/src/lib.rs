@@ -297,12 +297,6 @@ async fn execute(
     state: &State,
     canceller: &std::sync::Mutex<Option<Canceller>>,
 ) -> Result<Execution, RpcError> {
-    if request.dialect == Dialect::Oracle {
-        return Err(RpcError::new(
-            ErrorCode::Unsupported,
-            "Oracle statements cannot run yet",
-        ));
-    }
     // The guard and the splitter must read the text as the server will.
     if request.dialect != request.connection.driver {
         return Err(RpcError::new(
@@ -417,6 +411,12 @@ async fn resolve_statement(execute: &ExecuteRequest) -> Result<String, RpcError>
     if let Some(selection) = &execute.selection
         && !selection.trim().is_empty()
     {
+        // Oracle's `/` ends a block for SQL*Plus; the server must not see it.
+        if execute.dialect == Dialect::Oracle
+            && let [only] = &zed_db_sql_assist::split(selection, execute.dialect)[..]
+        {
+            return Ok(selection[only.clone()].to_owned());
+        }
         return Ok(selection.clone());
     }
     let path = execute.path.clone();
