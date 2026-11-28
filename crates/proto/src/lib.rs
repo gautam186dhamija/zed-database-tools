@@ -2,16 +2,18 @@
 //!
 //! A frame is a big-endian `u32` length followed by a MessagePack [`Envelope`].
 
+mod catalog;
 pub mod paths;
 mod query;
 
+pub use catalog::*;
 pub use query::*;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -72,6 +74,13 @@ pub enum Request {
     Execute(Box<ExecuteRequest>),
     /// Lists open database sessions.
     Sessions,
+    /// Reads the cached catalog. Never connects to a database.
+    Catalog {
+        key: CatalogKey,
+        known_revision: Option<u64>,
+    },
+    /// Connects and loads the catalog now.
+    RefreshCatalog(Box<ConnectionSpec>),
     /// Its encoding must never change: a newer client uses it to stop an older daemon.
     Shutdown,
 }
@@ -98,6 +107,10 @@ pub enum Response {
     /// The statement reached the database. It may still have failed there.
     Executed(Box<Execution>),
     Sessions(Vec<SessionInfo>),
+    Catalog(CatalogReply),
+    CatalogRefreshed {
+        relations: u64,
+    },
     ShuttingDown,
 }
 

@@ -18,6 +18,8 @@
 //! still signal other sessions or reach outside the server. The guard refuses
 //! the known ones. Only a database user without those rights is a guarantee.
 
+mod catalog;
+
 use std::{future::poll_fn, pin::pin, time::Duration};
 
 use futures_util::StreamExt as _;

@@ -508,6 +508,169 @@ fn passwords_are_required_checked_and_never_logged() {
     }
 }
 
+fn catalog(db: &Database) -> Option<zed_db_proto::Catalog> {
+    use zed_db_proto::{CatalogKey, CatalogReply, ClientKind, Request, Response};
+    let key = CatalogKey {
+        host: "127.0.0.1".into(),
+        port: std::env::var("ZDB_TEST_PG_PORT").unwrap().parse().unwrap(),
+        database: Some("zdbtest".into()),
+        user: "postgres".into(),
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let mut daemon =
+                zed_db_client_core::Client::connect(&db.sandbox.paths(), ClientKind::Lsp)
+                    .await
+                    .unwrap()?;
+            let request = Request::Catalog {
+                key,
+                known_revision: None,
+            };
+            match daemon.request(request).await.unwrap() {
+                Response::Catalog(CatalogReply::Snapshot(snapshot)) => Some(snapshot.catalog),
+                _ => None,
+            }
+        })
+}
+
+/// Waits for a background load to satisfy `wanted`.
+fn wait_for_catalog(
+    db: &Database,
+    wanted: impl Fn(&zed_db_proto::Catalog) -> bool,
+) -> zed_db_proto::Catalog {
+    let started = Instant::now();
+    loop {
+        if let Some(catalog) = catalog(db)
+            && wanted(&catalog)
+        {
+            return catalog;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "the catalog never caught up:\n{}",
+            db.sandbox.daemon_log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn the_catalog_describes_tables_keys_and_comments() {
+    use zed_db_proto::RelationKind;
+    let Some(db) = Database::new("t_catalog") else {
+        return;
+    };
+    let s = &db.schema;
+    for sql in [
+        format!("create table {s}.parent (a int, b text, primary key (a, b))"),
+        format!(
+            "create table {s}.\"Child\" (id serial primary key, pa int not null, pb text, \
+             price numeric(10,2), foreign key (pa, pb) references {s}.parent (a, b))"
+        ),
+        format!("comment on table {s}.parent is 'the parent'"),
+        format!("comment on column {s}.parent.b is 'second half'"),
+        format!("create view {s}.v as select a from {s}.parent"),
+        format!("create function {s}.twice(n int) returns int language sql as 'select n * 2'"),
+        format!("create table {s}.parts (n int) partition by range (n)"),
+        format!("create table {s}.parts_1 partition of {s}.parts for values from (0) to (10)"),
+    ] {
+        db.write(&sql);
+    }
+
+    let found = wait_for_catalog(&db, |catalog| {
+        catalog
+            .relations
+            .iter()
+            .any(|r| r.schema == *s && r.name == "parts")
+    });
+    assert!(found.schemas.contains(s));
+    assert!(found.search_path.contains(&"public".to_owned()));
+    let relation = |name: &str| {
+        found
+            .relations
+            .iter()
+            .find(|r| r.schema == *s && r.name == name)
+    };
+    let child = relation("Child").unwrap();
+    let columns: Vec<_> = child
+        .columns
+        .iter()
+        .map(|c| {
+            (
+                c.name.as_str(),
+                c.type_name.as_str(),
+                c.nullable,
+                c.primary_key,
+            )
+        })
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            ("id", "integer", false, true),
+            ("pa", "integer", false, false),
+            ("pb", "text", true, false),
+            ("price", "numeric(10,2)", true, false),
+        ]
+    );
+    let key = &child.foreign_keys[0];
+    assert_eq!(key.target_table, "parent");
+    assert_eq!(key.columns, ["pa", "pb"]);
+    assert_eq!(key.target_columns, ["a", "b"]);
+    let parent = relation("parent").unwrap();
+    assert_eq!(parent.comment.as_deref(), Some("the parent"));
+    assert_eq!(parent.columns[1].comment.as_deref(), Some("second half"));
+    assert_eq!(relation("v").unwrap().kind, RelationKind::View);
+    assert!(relation("parts_1").is_none(), "partitions are hidden");
+    assert!(
+        found
+            .functions
+            .iter()
+            .any(|f| f.schema == *s && f.name == "twice")
+    );
+    assert!(
+        found
+            .relations
+            .iter()
+            .any(|r| r.schema == "pg_catalog" && r.name == "pg_class")
+    );
+
+    // A change inside a transaction appears only once committed.
+    db.write("begin");
+    db.write(&format!("create table {s}.later (id int)"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        !catalog(&db)
+            .unwrap()
+            .relations
+            .iter()
+            .any(|r| r.name == "later")
+    );
+    db.write("commit");
+    wait_for_catalog(&db, |catalog| {
+        catalog.relations.iter().any(|r| r.name == "later")
+    });
+
+    // The cache outlives the daemon, and `schema` reloads on demand.
+    db.sandbox.output(&["daemon", "stop"]);
+    db.write("select 1");
+    assert!(catalog(&db).is_some());
+    let loaded = db
+        .sandbox
+        .command(&["schema", "--source", "pg"])
+        .env("PG_TEST_PASSWORD", PASSWORD)
+        .output()
+        .unwrap();
+    assert!(
+        text(&loaded.stdout).contains("tables and views"),
+        "{}",
+        text(&loaded.stderr)
+    );
+}
+
 #[test]
 fn tls_modes() {
     let Some(db) = Database::new("t_tls") else {

@@ -21,6 +21,7 @@ zed-db-proto.workspace = true
 [dev-dependencies]
 interprocess.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 [[bin]]
 name = "zed-db"

@@ -28,6 +28,8 @@ enum Command {
     Lsp,
     /// Run the statement at the cursor (used by Zed tasks).
     Run(run::RunArgs),
+    /// Load tables and columns for completion.
+    Schema(run::SchemaArgs),
     /// List the data sources visible from the current directory.
     Sources,
     /// Report where files live and whether the daemon is reachable.
@@ -83,6 +85,7 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
             Ok(())
         }
         Command::Sources => sources(),
+        Command::Schema(args) => run::schema(&paths, args).await,
         Command::SelfCheck => {
             println!("zed-db {}", env!("CARGO_PKG_VERSION"));
             println!("executable: {}", std::env::current_exe()?.display());

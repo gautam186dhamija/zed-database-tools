@@ -108,14 +108,7 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         eprintln!("note: a file header cannot allow writing; use --read-write");
     }
 
-    let password = match &source.password {
-        Some(Password::Env(variable)) => {
-            Some(Secret::new(std::env::var(variable).with_context(|| {
-                format!("data source {name:?} reads its password from {variable}, which is not set")
-            })?))
-        }
-        Some(Password::Prompt) | None => None,
-    };
+    let password = configured_password(&name, source)?;
     let path = file
         .into_os_string()
         .into_string()
@@ -137,17 +130,8 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         .request(Request::Execute(Box::new(request.clone())))
         .await;
     // Asked only when needed: an open session needs no password.
-    if let Err(error) = &reply
-        && error
-            .downcast_ref::<RpcError>()
-            .is_some_and(|error| error.code == ErrorCode::PasswordRequired)
-        && interactive
-    {
-        let password = rpassword::prompt_password(format!(
-            "Password for {}: ",
-            render::line(&source.address())
-        ))?;
-        request.connection.password = Some(Secret::new(password));
+    if wants_password(&reply) && interactive {
+        request.connection.password = Some(ask_password(source)?);
         reply = daemon.request(Request::Execute(Box::new(request))).await;
     }
     let execution = match reply {
@@ -198,6 +182,84 @@ pub fn load_settings(file: &Path, worktree: Option<&Path>) -> Result<Settings> {
         eprintln!("warning: {}", render::line(warning));
     }
     Ok(settings)
+}
+
+fn configured_password(name: &str, source: &DataSource) -> Result<Option<Secret>> {
+    Ok(match &source.password {
+        Some(Password::Env(variable)) => {
+            Some(Secret::new(std::env::var(variable).with_context(|| {
+                format!("data source {name:?} reads its password from {variable}, which is not set")
+            })?))
+        }
+        Some(Password::Prompt) | None => None,
+    })
+}
+
+fn wants_password(reply: &Result<Response>) -> bool {
+    reply.as_ref().is_err_and(|error| {
+        error
+            .downcast_ref::<RpcError>()
+            .is_some_and(|error| error.code == ErrorCode::PasswordRequired)
+    })
+}
+
+fn ask_password(source: &DataSource) -> Result<Secret> {
+    Ok(Secret::new(rpassword::prompt_password(format!(
+        "Password for {}: ",
+        render::line(&source.address())
+    ))?))
+}
+
+#[derive(Args)]
+pub struct SchemaArgs {
+    /// Data source to load. Defaults to `default_source`.
+    #[arg(long)]
+    source: Option<String>,
+}
+
+/// Loads a source's tables and columns, which completion reads.
+pub async fn schema(paths: &Paths, args: SchemaArgs) -> Result<()> {
+    let here = std::env::current_dir()?;
+    let settings = load_settings(&here.join("-"), None)?;
+    let name = args
+        .source
+        .or_else(|| settings.default_source.clone())
+        .context("no data source chosen: use --source or set \"default_source\"")?;
+    let (source, origin) = settings
+        .sources
+        .get(&name)
+        .with_context(|| format!("no data source named {name:?}"))?;
+    anyhow::ensure!(
+        source.driver == Driver::Postgres,
+        "only PostgreSQL schemas can be loaded so far"
+    );
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if let Origin::Project(project) = origin {
+        approve(paths, project, &name, source, interactive)?;
+    }
+    let mut connection = source.connection(&name, configured_password(&name, source)?);
+    let executable = std::env::current_exe()?;
+    let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
+    let mut reply = daemon
+        .request(Request::RefreshCatalog(Box::new(connection.clone())))
+        .await;
+    if wants_password(&reply) && interactive {
+        connection.password = Some(ask_password(source)?);
+        reply = daemon
+            .request(Request::RefreshCatalog(Box::new(connection)))
+            .await;
+    }
+    match reply {
+        Ok(Response::CatalogRefreshed { relations }) => {
+            println!(
+                "{}: loaded {relations} tables and views",
+                render::line(&name)
+            );
+            Ok(())
+        }
+        Ok(other) => anyhow::bail!("unexpected reply: {other:?}"),
+        Err(error) => anyhow::bail!("{}", render::block(&format!("{error:#}"))),
+    }
 }
 
 fn approve(

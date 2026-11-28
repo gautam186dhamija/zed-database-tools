@@ -58,14 +58,14 @@ pub fn acquire_lock(path: &Path) -> Result<Option<File>> {
 }
 
 /// Replaces the file atomically, so readers never see partial contents.
-pub fn write_private(path: &Path, contents: &str) -> Result<()> {
+pub fn write_private(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     let temporary = path.with_extension("tmp");
     remove_if_exists(&temporary)?;
     private_options()
         .write(true)
         .create_new(true)
         .open(&temporary)?
-        .write_all(contents.as_bytes())?;
+        .write_all(contents.as_ref())?;
     std::fs::rename(&temporary, path)?;
     Ok(())
 }

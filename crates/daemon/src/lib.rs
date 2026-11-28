@@ -1,5 +1,6 @@
 //! The daemon: the single owner of connections and state, shared by all clients.
 
+mod catalogs;
 mod files;
 mod sessions;
 
@@ -24,7 +25,10 @@ use zed_db_proto::{
     PROTOCOL_VERSION, Request, Response, RpcError, paths::Paths, read_frame, write_frame,
 };
 
-use crate::sessions::{Sessions, lock};
+use crate::{
+    catalogs::Catalogs,
+    sessions::{Sessions, lock},
+};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SQL_FILE_LEN: u64 = 10 * 1024 * 1024;
@@ -43,6 +47,7 @@ struct State {
     clients: AtomicUsize,
     shutdown: Notify,
     sessions: Sessions,
+    catalogs: Arc<Catalogs>,
 }
 
 /// Runs until shut down or idle. Returns immediately if another daemon is
@@ -95,6 +100,7 @@ async fn serve(options: &Options) -> Result<()> {
         clients: AtomicUsize::new(0),
         shutdown: Notify::new(),
         sessions: Sessions::default(),
+        catalogs: Arc::new(Catalogs::new(paths.state_dir.join("catalog"))),
     });
     tracing::info!(pid = std::process::id(), "daemon started");
 
@@ -247,6 +253,17 @@ async fn handle(
         Request::Ping => Ok(Response::Pong),
         Request::Shutdown => Ok(Response::ShuttingDown),
         Request::Sessions => Ok(Response::Sessions(state.sessions.list())),
+        Request::Catalog {
+            key,
+            known_revision,
+        } => Ok(Response::Catalog(
+            state.catalogs.reply(&key, known_revision),
+        )),
+        Request::RefreshCatalog(connection) => state
+            .catalogs
+            .refresh(&connection)
+            .await
+            .map(|relations| Response::CatalogRefreshed { relations }),
         Request::Execute(request) => execute(*request, client, state, canceller)
             .await
             .map(|execution| Response::Executed(Box::new(execution))),
@@ -301,6 +318,11 @@ async fn execute(
                 kind: classification.kind,
                 max_rows: usize::try_from(request.max_rows).unwrap_or(usize::MAX),
             },
+            // `DO` and `CALL` may run any statement.
+            matches!(
+                classification.verb.as_str(),
+                "CREATE" | "ALTER" | "DROP" | "COMMENT" | "GRANT" | "REVOKE" | "DO" | "CALL"
+            ),
             canceller,
         )
         .await
@@ -313,6 +335,11 @@ async fn execute(
         Outcome::Failed(error) => {
             tracing::info!(exec_id, code = ?error.code, elapsed_ms, "statement failed");
         }
+    }
+    if let Some(due) = executed.catalog_due {
+        state
+            .catalogs
+            .refresh_later(due.connection, due.schema_changed);
     }
     Ok(Execution {
         exec_id,

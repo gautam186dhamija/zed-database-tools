@@ -85,10 +85,12 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [ ] **E2-10 · PostgreSQL over Unix sockets: tests and fixes** · 0.5d · E2-02 — AC: connect, query and cancel through a socket, covered in CI on Linux.
 
 ### Epic E3 · Schema service (M1)
-- [ ] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02
+- [~] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02
+  **Status:** Schemas, tables, views, columns, primary and foreign keys, comments and functions on PG 14/17. **Missing:** indexes, other constraints, sequences, triggers, types; incremental reload (every load is full).
 - [ ] **E3-02 · MySQL introspection** (B02, B03, B06, batching per schema) · 3d · E2-03
 - [ ] **E3-03 · Oracle introspection** (B02, B03, B05 packages/synonyms; ALL_/DBA_; lazy ALL_ARGUMENTS) · 4d · E2-04
-- [ ] **E3-04 · Catalog cache on disk + rev/delta API + `CatalogUpdated` events** · 2d · E3-01 — AC: B10, B11. Cold start loads 5k tables in < 300 ms.
+- [~] **E3-04 · Catalog cache on disk + rev/delta API + `CatalogUpdated` events** · 2d · E3-01 — AC: B10, B11. Cold start loads 5k tables in < 300 ms.
+  **Status:** Cached in memory and on disk, with a revision number; loads after the first run and again after schema changes; `zed-db schema` loads on demand. **Missing:** deltas, `CatalogUpdated` events, the 5k-table cold-start measurement.
 - [ ] **E3-05 · DDL generation & DDL files** · 3d · E3-01..03 — AC: F01, G01 (view). Files regenerate on change.
 - [ ] **E3-06 · Perf benchmark: 5k tables / 100k columns** · 1d · E3-01..03 — AC: < 10 s PG/MY, < 30 s OR.
 

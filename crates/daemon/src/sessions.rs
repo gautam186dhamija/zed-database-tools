@@ -1,7 +1,10 @@
 //! Open database sessions. Each SQL file has its own, per data source and
 //! access mode, so a transaction can span several runs from one file.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
 use zed_db_drivers::{
     DriverError,
@@ -37,6 +40,11 @@ struct Slot {
     /// `None` until connected. Held for the whole of a statement.
     session: tokio::sync::Mutex<Option<Session>>,
     transaction: Mutex<Option<TxState>>,
+    /// What the session connected with, including any password. Kept in memory
+    /// so the catalog can be loaded later over a second connection.
+    connected_with: Mutex<Option<ConnectionSpec>>,
+    /// A statement changed the schema and the catalog has not caught up.
+    schema_changed: AtomicBool,
 }
 
 #[derive(Default)]
@@ -49,6 +57,13 @@ pub struct Executed {
     pub outcome: Outcome,
     pub notices: Vec<String>,
     pub transaction: TxState,
+    /// Set when the catalog may be loaded now: no transaction is open.
+    pub catalog_due: Option<CatalogDue>,
+}
+
+pub struct CatalogDue {
+    pub connection: ConnectionSpec,
+    pub schema_changed: bool,
 }
 
 impl Sessions {
@@ -82,6 +97,8 @@ impl Sessions {
             key,
             session: tokio::sync::Mutex::new(None),
             transaction: Mutex::new(None),
+            connected_with: Mutex::new(None),
+            schema_changed: AtomicBool::new(false),
         });
         slots.push(Arc::clone(&slot));
         slot
@@ -95,6 +112,7 @@ impl Sessions {
         mode: AccessMode,
         path: String,
         statement: Statement<'_>,
+        changes_schema: bool,
         canceller: &Mutex<Option<Canceller>>,
     ) -> Result<Executed, RpcError> {
         let slot = self.slot(Key::new(connection.clone(), mode, path));
@@ -128,6 +146,7 @@ impl Sessions {
                     .map_err(rpc_error)?;
                 tracing::info!(source = ?connection.source, ?mode, "connected");
                 *lock(&slot.transaction) = Some(TxState::Idle);
+                *lock(&slot.connected_with) = Some(connection.clone());
                 empty.insert(session)
             }
         };
@@ -138,7 +157,20 @@ impl Sessions {
         match result {
             Ok(outcome) => {
                 *lock(&slot.transaction) = Some(session.transaction());
+                let succeeded = matches!(outcome, Outcome::Rows(_));
+                if changes_schema && succeeded {
+                    slot.schema_changed.store(true, Ordering::SeqCst);
+                }
+                // Uncommitted changes are invisible to another connection.
+                let catalog_due = (session.transaction() == TxState::Idle)
+                    .then(|| lock(&slot.connected_with).clone())
+                    .flatten()
+                    .map(|connection| CatalogDue {
+                        connection,
+                        schema_changed: slot.schema_changed.swap(false, Ordering::SeqCst),
+                    });
                 Ok(Executed {
+                    catalog_due,
                     server: session.server().to_owned(),
                     outcome,
                     notices: session.take_notices(),
@@ -154,7 +186,7 @@ impl Sessions {
     }
 }
 
-fn rpc_error(error: DriverError) -> RpcError {
+pub fn rpc_error(error: DriverError) -> RpcError {
     let code = match &error {
         DriverError::PasswordRequired => ErrorCode::PasswordRequired,
         DriverError::Connect(_) => ErrorCode::Connect,
