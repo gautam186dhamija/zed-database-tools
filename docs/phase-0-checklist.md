@@ -3,7 +3,7 @@
 These need a person looking at the editor. Record yes/no for each in [ADR-002](adr/002-extension-capabilities.md).
 
 ## Setup
-From the repository root:
+From the repository root (rerun the first command after code changes, then `zed-db daemon stop`):
 
 ```bash
 cargo install --path crates/cli --root ~/.local --locked   # puts zed-db in ~/.local/bin
@@ -17,6 +17,9 @@ zed-db self-check
 4. Open `demo.pgsql`.
 
 ## Checks
+
+Done on 2026-11-28 (Linux, Zed 1.25.2): the extension installs, check 4 shows ▶ buttons, and clicking ▶ on `SELECT 1` reached the daemon.
+The inline status in check 2 only appears if `playground/` is opened as its own project, or inlay hints are on in your settings.
 
 | # | Do this | Expected | Result |
 |---|---------|----------|--------|

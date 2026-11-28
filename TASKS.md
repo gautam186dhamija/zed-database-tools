@@ -10,25 +10,25 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 
 - [~] **P0-01 · Verify extension capabilities V1–V10** · 4d · —
   AC: each item in plan §2 has a recorded yes/no, a screenshot or log, and the Zed version tested. ADR-001 is written. Fallbacks have been chosen.
-  **Status:** Checked in Zed 1.25.2 source: [ADR-002](docs/adr/002-extension-capabilities.md) (ADR-001 covers the TUI). **Pending:** runtime checks in [the checklist](docs/phase-0-checklist.md).
-- [~] **P0-02 · Repo + workspace scaffolding** · 1d · —
+  **Status:** Checked in Zed 1.25.2 source: [ADR-002](docs/adr/002-extension-capabilities.md) (ADR-001 covers the TUI). **Pending:** remaining checks in [the checklist](docs/phase-0-checklist.md). Confirmed in Zed: V1, V2; V6 in part.
+- [x] **P0-02 · Repo + workspace scaffolding** · 1d · —
   AC: Cargo workspace with all crates from LLD §1. `cargo build`, clippy and fmt pass in CI. Licence chosen (Apache-2.0/MIT).
-  **Status:** Workspace builds; fmt, clippy and tests pass on Linux. Licensed Apache-2.0. **Pending:** CI has never run (no GitHub repo).
+  **Status:** Workspace builds; fmt, clippy and tests pass on Linux. Licensed Apache-2.0. CI passes on Linux, macOS and Windows.
 - [~] **P0-03 · WASM extension skeleton** · 1d · P0-02
   AC: `extension.toml`, three languages with highlighting via `tree-sitter-sql`. Loads in Zed via *Install Dev Extension*.
-  **Status:** Builds to wasm; queries compile against the grammar. **Pending:** Install Dev Extension in Zed.
+  **Status:** Installs as a dev extension in Zed 1.25.2 on Linux, grammar included; ▶ buttons appear. **Pending:** confirm highlighting for all three languages (checks 1 and 10).
 - [~] **P0-04 · Binary download & launch** · 2d · P0-03
   AC: `language_server_command` resolves override → PATH → cached → GitHub release. Install status is shown in Zed. Works on macOS, Linux and Windows.
-  **Status:** Resolution order and download code written. **Blocked:** downloading needs a public repository with a published release. macOS/Windows untested.
-- [~] **P0-05 · Release pipeline** · 2d · P0-02
+  **Status:** Resolution order and download code written. Release asset names and layout match `release_asset`. **Blocked:** the download itself needs a public repository and a non-pre-release. Install status in Zed is unchecked. `zed-db` tests pass in CI on macOS and Windows; the extension has not run in Zed there.
+- [x] **P0-05 · Release pipeline** · 2d · P0-02
   AC: tagging builds `zed-db` for 5 targets (cross/cargo-zigbuild for Linux, native runners for macOS/Windows), uploads tar.gz/zip plus a SHA256 manifest.
-  **Status:** Workflow written. **Pending:** never run; it runs when a `v*` tag is pushed.
+  **Status:** Workflow written. Verified with pre-release `v0.1.0-rc.2`: 5 targets, `SHA256SUMS`, archive contents and CPU types checked; the downloaded Linux x86_64 build was run. Linux targets use native runners instead of cargo-zigbuild.
 - [x] **P0-06 · Hello-world LSP + daemon** · 2d · P0-04
   AC: `zed-db lsp` autostarts the daemon. The completion list contains `SELECT`. The daemon answers `Hello` with protocol check and token auth.
   **Status:** Verified on Linux by `crates/cli/tests/e2e.rs`.
-- [~] **P0-07 · Runnable ▶ → task → daemon round trip** · 1d · P0-06, P0-01(V2)
+- [x] **P0-07 · Runnable ▶ → task → daemon round trip** · 1d · P0-06, P0-01(V2)
   AC: clicking ▶ on a statement runs `zed-db run` and the daemon logs the exact statement text.
-  **Status:** Task → daemon → log verified by tests with simulated Zed variables. **Pending:** clicking ▶ in Zed.
+  **Status:** Verified in Zed 1.25.2 on Linux: ▶ ran `zed-db run` and the daemon logged `SELECT 1`. Multi-line and unsaved statements are still on the checklist (checks 5 and 7).
 
 ### Found during Phase 0 (do early in Phase 1)
 - [ ] **P1-00a · Decide how `zed-db` gets onto `PATH` for ▶ tasks** (ADR-002 finding 3)

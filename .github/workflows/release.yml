@@ -21,10 +21,15 @@ jobs:
           - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
       - run: cargo build --locked --release --target ${{ matrix.target }} -p zed-db-cli
+      # The Intel macOS build is cross-compiled on ARM, so it is not run here.
+      - name: Smoke test
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: cargo run --locked --release --target ${{ matrix.target }} -p zed-db-cli -- --version
       - name: Package
         if: runner.os != 'Windows'
         run: tar -czf zed-db-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release zed-db
@@ -32,7 +37,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: Compress-Archive -Path target/${{ matrix.target }}/release/zed-db.exe -DestinationPath zed-db-${{ matrix.target }}.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           path: zed-db-${{ matrix.target }}.*
@@ -44,12 +49,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
       - run: sha256sum zed-db-* > SHA256SUMS
         working-directory: dist
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
+      # Tags such as v0.2.0-rc.1 become pre-releases, which the extension ignores.
+      - run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag "${flags[@]}"
         env:
           GH_TOKEN: ${{ github.token }}
