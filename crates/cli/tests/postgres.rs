@@ -739,12 +739,23 @@ fn the_catalog_describes_tables_keys_and_comments() {
         db.write(&sql);
     }
 
-    // The catalog reloads while these run, so wait for the last one.
+    // The catalog reloads while these run, and a load overlapping them can see
+    // later objects but not earlier ones. The last load sees everything: wait
+    // for the newest of each kind of thing checked below.
     let found = wait_for_catalog(&db, |catalog| {
-        catalog
-            .objects
+        let tables_and_parts = catalog
+            .relations
             .iter()
-            .any(|o| o.schema == *s && o.name == "tidy")
+            .any(|r| r.schema == *s && r.name == "parts")
+            && catalog
+                .relations
+                .iter()
+                .any(|r| r.schema == *s && r.parts.iter().any(|part| part.name == "touched"));
+        tables_and_parts
+            && catalog
+                .objects
+                .iter()
+                .any(|o| o.schema == *s && o.name == "tidy")
     });
     assert!(found.schemas.contains(s));
     assert!(found.search_path.contains(&"public".to_owned()));
