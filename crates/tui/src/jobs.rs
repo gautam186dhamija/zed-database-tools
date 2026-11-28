@@ -79,6 +79,7 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             // The grid reads rows itself.
             max_rows: 1,
             confirmed: None,
+            copy_file: None,
         })),
     }
 }

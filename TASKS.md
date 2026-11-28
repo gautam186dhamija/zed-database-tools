@@ -85,7 +85,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** `zed-db sources` lists sources. **Missing:** connection test command.
 - [~] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
   **Status:** CI jobs for PostgreSQL 14 and 17, MySQL 5.7 and 8.4, MariaDB 11 and Oracle 23ai Free, using Docker and scripts rather than testcontainers.
-- [ ] **E2-09 · `COPY` support** (`COPY … TO STDOUT` / `FROM STDIN` with local files) · 2d · E2-02, E6-01 — AC: export and import round-trip. Cancellable. `COPY FROM` is blocked in read-only sessions.
+- [x] **E2-09 · `COPY` support** (`COPY … TO STDOUT` / `FROM STDIN` with local files) · 2d · E2-02, E6-01 — AC: export and import round-trip. Cancellable. `COPY FROM` is blocked in read-only sessions.
+  **Status:** `COPY … TO STDOUT` and `FROM STDIN` with a local file asked for at run time or given with `--copy-file`. Tested on PostgreSQL: round trip, failed export and import, cancelling an export, read-only blocking. **Missing:** cancelling an import is not tested; no progress is shown.
 - [x] **E2-10 · PostgreSQL over Unix sockets: tests and fixes** · 0.5d · E2-02 — AC: connect, query and cancel through a socket, covered in CI on Linux.
   **Status:** Tested through a socket relay to the test server, whose own socket is inside its container.
 

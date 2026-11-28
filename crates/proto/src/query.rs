@@ -61,6 +61,15 @@ impl SshSpec {
     }
 }
 
+/// A `COPY` whose other end is a file on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CopyDirection {
+    /// `COPY … TO STDOUT`: the server's data is written to a file.
+    ToFile,
+    /// `COPY … FROM STDIN`: a file is sent to the server.
+    FromFile,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OracleRole {

@@ -1,15 +1,18 @@
 //! Open database sessions. Each SQL file has its own, per data source and
 //! access mode, so a transaction can span several runs from one file.
 
-use std::sync::{
-    Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use crate::tunnels::Tunnels;
 use zed_db_drivers::{Canceller, DriverError, Session, Statement};
 use zed_db_proto::{
-    AccessMode, ConnectionSpec, ErrorCode, Outcome, RpcError, SessionInfo, TxState,
+    AccessMode, ConnectionSpec, CopyDirection, ErrorCode, Outcome, RpcError, SessionInfo, TxState,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +46,14 @@ struct Slot {
     connected_with: Mutex<Option<ConnectionSpec>>,
     /// A statement changed the schema and the catalog has not caught up.
     schema_changed: AtomicBool,
+}
+
+/// What one run asks of a session.
+pub struct Work<'a> {
+    pub statement: Statement<'a>,
+    /// The statement is a `COPY` using this file here.
+    pub copy: Option<(CopyDirection, PathBuf)>,
+    pub changes_schema: bool,
 }
 
 #[derive(Default)]
@@ -127,8 +138,7 @@ impl Sessions {
         connection: ConnectionSpec,
         mode: AccessMode,
         path: String,
-        statement: Statement<'_>,
-        changes_schema: bool,
+        work: Work<'_>,
         canceller: &Mutex<Option<Canceller>>,
     ) -> Result<Executed, RpcError> {
         let slot = self.slot(Key::new(connection.clone(), mode, path));
@@ -170,7 +180,15 @@ impl Sessions {
         };
 
         *lock(canceller) = Some(session.canceller());
-        let result = session.execute(statement).await;
+        let Work {
+            statement,
+            copy,
+            changes_schema,
+        } = work;
+        let result = match &copy {
+            Some((direction, file)) => session.copy(statement.sql, *direction, file).await,
+            None => session.execute(statement).await,
+        };
         *lock(canceller) = None;
         match result {
             Ok(outcome) => {

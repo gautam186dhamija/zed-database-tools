@@ -15,8 +15,8 @@ use zed_db_client_core::{
     trust,
 };
 use zed_db_proto::{
-    AccessMode, ClientKind, Dialect, ErrorCode, ExecuteRequest, Outcome, Request, Response,
-    RpcError, Secret, paths::Paths,
+    AccessMode, ClientKind, CopyDirection, Dialect, ErrorCode, ExecuteRequest, Outcome, Request,
+    Response, RpcError, Secret, paths::Paths,
 };
 
 use crate::render;
@@ -47,6 +47,10 @@ pub struct RunArgs {
     /// Allow writing where read-only is the default.
     #[arg(long)]
     read_write: bool,
+    /// The file for `COPY … TO STDOUT` or `FROM STDIN`. Without it, you are
+    /// asked.
+    #[arg(long)]
+    copy_file: Option<PathBuf>,
 }
 
 fn language(dialect: Dialect) -> &'static str {
@@ -135,16 +139,19 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         mode: access.mode,
         max_rows: settings.max_rows.unwrap_or(DEFAULT_MAX_ROWS),
         confirmed: None,
+        copy_file: None,
     };
 
     let executable = std::env::current_exe()?;
     let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
     let mut confirmed = None;
+    let mut copy_file = None;
     let execution = loop {
         let reply = request_with_password(&mut daemon, &name, source, interactive, |password| {
             let mut request = request.clone();
             request.connection.password = password;
             request.confirmed.clone_from(&confirmed);
+            request.copy_file.clone_from(&copy_file);
             Request::Execute(Box::new(request))
         })
         .await;
@@ -152,7 +159,8 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
             Ok(Response::Executed(execution)) => break execution,
             Ok(Response::Confirm { statement, reason }) => {
                 anyhow::ensure!(
-                    confirmed.is_none(),
+                    confirmed.as_ref().is_none_or(|before| *before == statement)
+                        && copy_file.is_none(),
                     "the statement changed while you were confirming it; nothing was run"
                 );
                 anyhow::ensure!(
@@ -164,6 +172,24 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
                     render::block(&statement)
                 ))?;
                 anyhow::ensure!(typed == name, "not confirmed; nothing was run");
+                confirmed = Some(statement);
+            }
+            Ok(Response::NeedsFile {
+                statement,
+                direction,
+            }) => {
+                anyhow::ensure!(
+                    confirmed.as_ref().is_none_or(|before| *before == statement)
+                        && copy_file.is_none(),
+                    "the statement changed while you were answering; nothing was run"
+                );
+                let file = copy_target(
+                    args.copy_file.as_deref(),
+                    &statement,
+                    direction,
+                    interactive,
+                )?;
+                copy_file = Some(file);
                 confirmed = Some(statement);
             }
             Ok(other) => anyhow::bail!("unexpected reply: {other:?}"),
@@ -184,6 +210,59 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
     println!("{}\n", render::block(&execution.statement));
     print!("{}", render::execution(&execution));
     Ok(matches!(execution.outcome, Outcome::Rows(_)))
+}
+
+/// The file a `COPY` reads or writes: given as a flag, or asked for. Never
+/// taken from the SQL, which may come from someone else.
+fn copy_target(
+    flag: Option<&Path>,
+    statement: &str,
+    direction: CopyDirection,
+    interactive: bool,
+) -> Result<String> {
+    let given = match flag {
+        Some(path) => path.to_owned(),
+        None => {
+            anyhow::ensure!(
+                interactive,
+                "this COPY needs a file: pass --copy-file; nothing was run"
+            );
+            let question = match direction {
+                CopyDirection::ToFile => "Save the data to file",
+                CopyDirection::FromFile => "Send the data from file",
+            };
+            let typed = ask(&format!(
+                "{}\n\n{question} (empty cancels): ",
+                render::block(statement)
+            ))?;
+            anyhow::ensure!(!typed.is_empty(), "no file given; nothing was run");
+            expand_home(&typed)
+        }
+    };
+    let file = std::path::absolute(given)?;
+    if direction == CopyDirection::ToFile && file.exists() {
+        anyhow::ensure!(
+            interactive,
+            "{} already exists; nothing was run",
+            file.display()
+        );
+        let answer = ask(&format!("Replace {}? [y/N] ", file.display()))?;
+        anyhow::ensure!(
+            matches!(answer.as_str(), "y" | "Y" | "yes"),
+            "kept the file; nothing was run"
+        );
+    }
+    file.into_os_string()
+        .into_string()
+        .map_err(|path| anyhow::anyhow!("path is not valid UTF-8: {path:?}"))
+}
+
+/// A shell would expand `~`, but this is typed at our own prompt.
+fn expand_home(typed: &str) -> PathBuf {
+    match (typed.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(typed),
+    }
 }
 
 /// The header sits at the top, so the daemon alone reads whole large files.

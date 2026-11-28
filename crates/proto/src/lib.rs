@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -110,6 +110,9 @@ pub struct ExecuteRequest {
     /// The statement a person has confirmed, as [`Response::Confirm`] gave it.
     /// It runs only if the text to run is still exactly this.
     pub confirmed: Option<String>,
+    /// The absolute path of the file for a `COPY`, chosen by the person for the
+    /// statement in `confirmed`.
+    pub copy_file: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +124,11 @@ pub enum Response {
     Confirm {
         statement: String,
         reason: String,
+    },
+    /// Nothing ran: this `COPY` needs a file on this machine.
+    NeedsFile {
+        statement: String,
+        direction: CopyDirection,
     },
     Sessions(Vec<SessionInfo>),
     Catalog(CatalogReply),
@@ -258,6 +266,7 @@ mod tests {
                     mode: AccessMode::ReadOnly,
                     max_rows: 10,
                     confirmed: None,
+                    copy_file: None,
                 })),
             },
             Envelope::Response {

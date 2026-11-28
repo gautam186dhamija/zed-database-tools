@@ -1,6 +1,10 @@
 //! A session on any supported database.
 
-use zed_db_proto::{AccessMode, Catalog, ConnectionSpec, Dialect, Outcome, TxState};
+use std::path::Path;
+
+use zed_db_proto::{
+    AccessMode, Catalog, ConnectionSpec, CopyDirection, DatabaseError, Dialect, Outcome, TxState,
+};
 
 use crate::{DriverError, Statement, mysql, oracle, postgres};
 
@@ -100,6 +104,25 @@ impl Session {
     /// the server rejected is an [`Outcome::Failed`].
     pub async fn execute(&mut self, statement: Statement<'_>) -> Result<Outcome, DriverError> {
         each!(self, session => session.execute(statement).await)
+    }
+
+    /// A `COPY` between the database and a file here. Only PostgreSQL has it.
+    pub async fn copy(
+        &mut self,
+        sql: &str,
+        direction: CopyDirection,
+        file: &Path,
+    ) -> Result<Outcome, DriverError> {
+        match self {
+            Self::Postgres(session) => session.copy(sql, direction, file).await,
+            Self::MySql(_) | Self::Oracle(_) => Ok(Outcome::Failed(DatabaseError {
+                code: "client".into(),
+                message: "COPY works only with PostgreSQL".into(),
+                detail: None,
+                hint: None,
+                position: None,
+            })),
+        }
     }
 
     pub async fn catalog(&mut self) -> Result<Catalog, DriverError> {

@@ -19,6 +19,7 @@
 //! the known ones. Only a database user without those rights is a guarantee.
 
 mod catalog;
+mod copy;
 
 use std::{future::poll_fn, pin::pin, time::Duration};
 
@@ -50,6 +51,8 @@ pub struct Session {
     mode: AccessMode,
     transaction: TxState,
     notices: mpsc::UnboundedReceiver<String>,
+    /// For what this driver itself has to say, beside the server's notices.
+    notify: mpsc::UnboundedSender<String>,
     tls: Option<MakeRustlsConnect>,
     server: String,
 }
@@ -90,7 +93,8 @@ impl Session {
         let (notice_sender, notices) = mpsc::unbounded_channel();
         // The configured timeout covers only TCP, so the handshake is timed too.
         let timeout = Duration::from_secs(spec.connect_timeout_secs.into());
-        let (client, tls) = tokio::time::timeout(timeout, open(spec, forwarded, notice_sender))
+        let opening = open(spec, forwarded, notice_sender.clone());
+        let (client, tls) = tokio::time::timeout(timeout, opening)
             .await
             .map_err(|_| DriverError::Connect(format!("timed out after {timeout:?}")))??;
 
@@ -106,6 +110,7 @@ impl Session {
             mode,
             transaction: TxState::Idle,
             notices,
+            notify: notice_sender,
             tls,
             server: String::new(),
         };
@@ -152,20 +157,13 @@ impl Session {
     /// the server rejected is an [`Outcome::Failed`].
     pub async fn execute(&mut self, statement: Statement<'_>) -> Result<Outcome, DriverError> {
         self.take_notices();
-        let read_only = self.mode == AccessMode::ReadOnly;
-        let outside_transaction = self.transaction == TxState::Idle;
-
-        let wrapped = read_only && outside_transaction && statement.kind == StatementKind::Other;
-        if wrapped {
-            self.client
-                .batch_execute(&format!("BEGIN READ ONLY; {SEAL}"))
-                .await
-                .map_err(lost)?;
-        }
+        let wrapped = self.guard(statement.kind).await?;
         let result = self.run(&statement).await;
-        if wrapped {
-            self.client.batch_execute("ROLLBACK").await.map_err(lost)?;
-        } else if read_only && statement.kind == StatementKind::Begin && result.is_ok() {
+        self.release(wrapped).await?;
+        if self.mode == AccessMode::ReadOnly
+            && statement.kind == StatementKind::Begin
+            && result.is_ok()
+        {
             // The user's own transaction gets the same safeguard.
             self.client
                 .batch_execute(&format!("SET TRANSACTION READ ONLY; {SEAL}"))
@@ -182,6 +180,28 @@ impl Session {
         };
         self.transaction = self.probe_transaction().await?;
         Ok(outcome)
+    }
+
+    /// In a read-only session, begins the transaction a statement of its own
+    /// runs in. Returns whether it did.
+    async fn guard(&mut self, kind: StatementKind) -> Result<bool, DriverError> {
+        let wrapped = self.mode == AccessMode::ReadOnly
+            && self.transaction == TxState::Idle
+            && kind == StatementKind::Other;
+        if wrapped {
+            self.client
+                .batch_execute(&format!("BEGIN READ ONLY; {SEAL}"))
+                .await
+                .map_err(lost)?;
+        }
+        Ok(wrapped)
+    }
+
+    async fn release(&mut self, wrapped: bool) -> Result<(), DriverError> {
+        if wrapped {
+            self.client.batch_execute("ROLLBACK").await.map_err(lost)?;
+        }
+        Ok(())
     }
 
     async fn run(&self, statement: &Statement<'_>) -> Result<QueryResult, tokio_postgres::Error> {

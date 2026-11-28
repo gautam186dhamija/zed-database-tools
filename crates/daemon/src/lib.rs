@@ -8,6 +8,7 @@ mod tunnels;
 
 use std::{
     io::Read as _,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicU64, AtomicUsize, Ordering},
@@ -31,7 +32,7 @@ use zed_db_proto::{
 use crate::{
     catalogs::Catalogs,
     results::Results,
-    sessions::{Sessions, lock},
+    sessions::{Sessions, Work, lock},
 };
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -312,12 +313,6 @@ async fn execute(
     let mode = request.mode;
     tracing::info!(exec_id, ?client, ?source, ?mode, "execute");
 
-    if classification.verb == "COPY" {
-        return Err(RpcError::new(
-            ErrorCode::Unsupported,
-            "COPY is not supported yet",
-        ));
-    }
     if mode == AccessMode::ReadOnly
         && let Some(reason) = &classification.read_only_violation
     {
@@ -353,6 +348,30 @@ async fn execute(
         });
     }
 
+    // The path was chosen for the statement confirmed with it, and no other.
+    let copy = match classification.copy {
+        None => None,
+        Some(direction) => {
+            let file = request
+                .copy_file
+                .filter(|_| request.confirmed.as_deref() == Some(statement.as_str()));
+            let Some(file) = file else {
+                return Ok(Response::NeedsFile {
+                    statement,
+                    direction,
+                });
+            };
+            let file = PathBuf::from(file);
+            if !file.is_absolute() {
+                return Err(RpcError::new(
+                    ErrorCode::Io,
+                    "the file for COPY must be an absolute path",
+                ));
+            }
+            Some((direction, file))
+        }
+    };
+
     let started = Instant::now();
     let executed = state
         .sessions
@@ -360,25 +379,27 @@ async fn execute(
             request.connection,
             mode,
             request.path,
-            Statement {
-                sql: &statement,
-                kind: classification.kind,
-                max_rows: results::MAX_ROWS,
-                max_bytes: results::MAX_BYTES,
+            Work {
+                statement: Statement {
+                    sql: &statement,
+                    kind: classification.kind,
+                    max_rows: results::MAX_ROWS,
+                    max_bytes: results::MAX_BYTES,
+                },
+                copy,
+                changes_schema: matches!(
+                    classification.verb.as_str(),
+                    "CREATE"
+                        | "ALTER"
+                        | "DROP"
+                        | "RENAME"
+                        | "COMMENT"
+                        | "GRANT"
+                        | "REVOKE"
+                        | "DO"
+                        | "CALL"
+                ),
             },
-            // `DO` and `CALL` may run any statement.
-            matches!(
-                classification.verb.as_str(),
-                "CREATE"
-                    | "ALTER"
-                    | "DROP"
-                    | "RENAME"
-                    | "COMMENT"
-                    | "GRANT"
-                    | "REVOKE"
-                    | "DO"
-                    | "CALL"
-            ),
             canceller,
         )
         .await

@@ -5,7 +5,7 @@
 //! the guarantee against writes, as far as each database allows: see
 //! [`oracle`] for where it does less. There are rules per dialect.
 
-use zed_db_proto::{Dialect, StatementKind};
+use zed_db_proto::{CopyDirection, Dialect, StatementKind};
 
 use crate::splitter::{skip_comment, skip_token};
 
@@ -19,6 +19,9 @@ pub struct Classification {
     /// Set when the statement would change or remove every row of a table, so
     /// a person should confirm it. What a procedure or block does is not seen.
     pub every_row: Option<&'static str>,
+    /// A PostgreSQL `COPY` with the client at its other end. Other forms use
+    /// files or programs on the server.
+    pub copy: Option<CopyDirection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +105,40 @@ pub fn classify(statement: &str, dialect: Dialect) -> Classification {
         verb: first.to_ascii_uppercase(),
         read_only_violation: violation(&tokens, dialect),
         every_row: every_row(&tokens),
+        copy: (dialect == Dialect::Postgres)
+            .then(|| client_copy(&tokens))
+            .flatten(),
     }
+}
+
+fn client_copy(tokens: &[Token]) -> Option<CopyDirection> {
+    if words_of(tokens).first() != Some(&"copy") {
+        return None;
+    }
+    let mut depth = 0_usize;
+    for (at, token) in tokens.iter().enumerate() {
+        let direction = match token {
+            Token::Punctuation(b'(') => {
+                depth += 1;
+                continue;
+            }
+            Token::Punctuation(b')') => {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            Token::Word(word) if depth == 0 && word == "to" => CopyDirection::ToFile,
+            Token::Word(word) if depth == 0 && word == "from" => CopyDirection::FromFile,
+            _ => continue,
+        };
+        // The server takes either name in either direction. Anything else here
+        // is a file's path or `PROGRAM`.
+        return matches!(
+            tokens.get(at + 1),
+            Some(Token::Word(end)) if end == "stdout" || end == "stdin"
+        )
+        .then_some(direction);
+    }
+    None
 }
 
 fn every_row(tokens: &[Token]) -> Option<&'static str> {
@@ -185,6 +221,10 @@ fn postgres_violation(tokens: &[Token]) -> Option<String> {
     match first {
         "select" | "with" | "values" | "table" => query_violation(&words),
         "show" => None,
+        // The server's read-only transaction does not stop `COPY … TO PROGRAM`
+        // or a file written on the server, so only this form is allowed.
+        "copy" if client_copy(tokens) == Some(CopyDirection::ToFile) => query_violation(&words),
+        "copy" => Some("only COPY … TO STDOUT is allowed".into()),
         "explain" => explain_violation(&words),
         "begin" | "start" if first == "begin" || words.get(1) == Some(&"transaction") => {
             has("write").then(|| "a read-write transaction is not allowed".into())
@@ -379,6 +419,48 @@ mod tests {
         ] {
             assert_eq!(every_row(statement), None, "{statement}");
         }
+    }
+
+    #[test]
+    fn copy_is_read_only_only_toward_this_machine() {
+        let read = |statement| classify(statement, Dialect::Postgres);
+        for statement in [
+            "copy t to stdout",
+            "COPY public.t (a, b) TO STDOUT WITH (FORMAT csv, HEADER)",
+            "copy (select * from t where a > 1) to stdout csv",
+            "copy (select 'to program' as \"from\") to stdin",
+            "copy \"to\" to stdout",
+        ] {
+            let found = read(statement);
+            assert_eq!(found.copy, Some(CopyDirection::ToFile), "{statement}");
+            assert_eq!(found.read_only_violation, None, "{statement}");
+        }
+        for statement in [
+            "copy t from stdin",
+            "copy t (a) from stdin with (format csv)",
+            "copy t to program 'cat > /tmp/x'",
+            "copy (select 1) to program 'id'",
+            "copy t to '/tmp/x'",
+            "copy t to '/tmp/stdout'",
+            "copy t to program 'x' -- to stdout",
+            "copy t to /* stdout */ '/tmp/x'",
+            "copy t from program 'curl http://example.com'",
+            "copy t from '/etc/passwd'",
+            "copy (delete from t returning *) to stdout",
+            "copy (with d as (update t set a = 1 returning *) select * from d) to stdout",
+            "copy (select set_config('a', 'b', false)) to stdout",
+            "copy (select * from t for share) to stdout",
+        ] {
+            assert!(read(statement).read_only_violation.is_some(), "{statement}");
+        }
+        for server_side in ["copy t to '/tmp/x'", "copy t from program 'id'"] {
+            assert_eq!(read(server_side).copy, None, "{server_side}");
+        }
+        assert_eq!(
+            read("copy t from stdin").copy,
+            Some(CopyDirection::FromFile)
+        );
+        assert_eq!(classify("copy t to stdout", Dialect::MySql).copy, None);
     }
 
     fn violation_of(statement: &str) -> Option<String> {

@@ -1118,6 +1118,7 @@ fn changing_every_row_takes_a_confirmation_of_that_very_statement() {
             mode: AccessMode::ReadWrite,
             max_rows: 5,
             confirmed: confirmed.map(str::to_owned),
+            copy_file: None,
         }));
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1153,4 +1154,131 @@ fn changing_every_row_takes_a_confirmation_of_that_very_statement() {
         }
         other => panic!("it did not run: {other:?}"),
     }
+}
+
+#[test]
+fn copy_moves_data_between_a_table_and_a_file_here() {
+    let Some(db) = Database::new("t_copy") else {
+        return;
+    };
+    let path = |name: &str| db.sandbox.root.join(name).display().to_string();
+    let copy = |sql: &str, file: &str, flags: &[&str]| {
+        let mut all = vec!["--copy-file", file];
+        all.extend(flags);
+        db.run_in(&db.file, sql, &all)
+    };
+    db.write("create table t_copy.a (id int primary key, note text)");
+    db.write("create table t_copy.b (like t_copy.a including all)");
+    db.write(
+        "insert into t_copy.a values (1, 'plain'), (2, E'two\\nlines, \"quoted\" ☂'), \
+         (3, null), (4, '')",
+    );
+
+    // Without a terminal, a file must be given.
+    let ran = db.read("copy t_copy.a to stdout");
+    assert!(!ran.ok);
+    assert!(ran.out.contains("--copy-file"), "{}", ran.out);
+
+    // Reading is allowed read-only.
+    let export = path("a.csv");
+    let ran = copy(
+        "copy t_copy.a to stdout with (format csv, header)",
+        &export,
+        &[],
+    );
+    assert!(ran.ok, "{}\n{}", ran.out, db.sandbox.daemon_log());
+    assert!(
+        ran.out.contains("Wrote ") && ran.out.contains("read-only"),
+        "{}",
+        ran.out
+    );
+    let exported = std::fs::read_to_string(&export).unwrap();
+    assert!(exported.starts_with("id,note\n1,plain\n"), "{exported}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&export).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Loading a file is writing.
+    let load = "copy t_copy.b from stdin with (format csv, header)";
+    let ran = copy(load, &export, &[]);
+    assert!(!ran.ok);
+    assert!(
+        ran.out.contains("blocked in a read-only session"),
+        "{}",
+        ran.out
+    );
+    let ran = copy(load, &export, &["--read-write"]);
+    assert!(ran.ok && ran.out.contains("4 rows"), "{}", ran.out);
+    // The round trip loses nothing, nulls and empty strings included.
+    db.write(
+        "do $$ begin if exists ((table t_copy.a except table t_copy.b) union all \
+         (table t_copy.b except table t_copy.a)) then raise 'differs'; end if; end $$",
+    );
+
+    // A bad file changes nothing.
+    let bad = path("bad.csv");
+    std::fs::write(&bad, "id,note\n10,fine\nnot-a-number,x\n").unwrap();
+    let ran = copy(load, &bad, &["--read-write"]);
+    assert!(!ran.ok);
+    assert!(ran.out.contains("ERROR [22P02]"), "{}", ran.out);
+    assert!(db.read("select 1 / (5 - count(*)) from t_copy.b").ok);
+    let ran = copy(load, &path("missing.csv"), &["--read-write"]);
+    assert!(!ran.ok);
+    assert!(ran.out.contains("cannot read"), "{}", ran.out);
+
+    // No terminal to ask, so nothing is replaced.
+    let ran = copy("copy t_copy.a to stdout", &export, &[]);
+    assert!(!ran.ok);
+    assert!(ran.out.contains("already exists"), "{}", ran.out);
+    // A failed export leaves neither a file nor a part of one.
+    let failed = path("failed.txt");
+    let ran = copy(
+        "copy (select 1 / (3 - n) from generate_series(1, 5) n) to stdout",
+        &failed,
+        &[],
+    );
+    assert!(!ran.ok);
+    assert!(ran.out.contains("division by zero"), "{}", ran.out);
+
+    // The server's own files and programs are out of reach while read-only.
+    for sql in [
+        "copy t_copy.a to program 'cat > /tmp/zdb_escaped'",
+        "copy t_copy.a to '/tmp/zdb_escaped'",
+    ] {
+        let ran = db.read(sql);
+        assert!(!ran.ok);
+        assert!(ran.out.contains("only COPY … TO STDOUT"), "{}", ran.out);
+    }
+
+    // Stopping the task cancels the export.
+    let slow = path("slow.txt");
+    let mut child = db
+        .command(
+            &db.file,
+            "copy (select n, pg_sleep(0.05), repeat('x', 100) from generate_series(1, 2000) n) \
+             to stdout",
+            &["--copy-file", &slow],
+        )
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // The session answers again once the server has stopped.
+    let started = Instant::now();
+    while !db.read("select 1").ok {
+        assert!(started.elapsed() < Duration::from_secs(10), "still busy");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let left: Vec<_> = std::fs::read_dir(&db.sandbox.root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("slow") || name.starts_with("failed"))
+        .collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
 }

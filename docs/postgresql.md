@@ -87,8 +87,24 @@ under the same source name. Reading `~/.pgpass` is not supported yet.
 - Each file has its own session, so `BEGIN`, ▶ more statements, then `COMMIT` works. Other files do not see the uncommitted changes.
 - The daemon stays running while a transaction is open. `zed-db daemon status` lists sessions. `zed-db daemon stop` rolls open transactions back.
 - Stopping the task cancels the running statement.
-- Run one statement at a time: the server rejects several in one run. `COPY` is not supported yet.
+- Run one statement at a time: the server rejects several in one run.
 - The terminal shows up to `max_rows` rows, with long values shortened. The daemon keeps up to 100,000 rows and values up to 1 MB.
+
+### `COPY` to and from files
+Write `COPY … TO STDOUT` or `COPY … FROM STDIN`; psql's `\copy` is not SQL and does not work. When you run it, you
+are asked for the file **on your machine**. A path in the SQL is never used for this, so a file you received cannot
+choose which of your files is read or replaced. From a shell, pass `--copy-file PATH`.
+
+```sql
+COPY orders TO STDOUT WITH (FORMAT csv, HEADER);
+COPY orders FROM STDIN WITH (FORMAT csv, HEADER);
+```
+- An export is written beside the target and renamed into place only when complete, so a failure or a stopped task
+  leaves an existing file as it was. The new file is readable only by you. Replacing a file asks first.
+- An import loads everything or nothing. Importing is writing, so it is blocked in a read-only run.
+- `~/` works at the prompt. Relative paths start from the task's folder, normally the project root.
+- `COPY` with a **path or `PROGRAM`** in it works on the **database server**, as always in PostgreSQL. It is refused
+  in read-only runs.
 
 ## 4. Read-only
 A run is read-only when any of these applies: `read_only: true`, `--read-only`, `mode=ro` in the header,

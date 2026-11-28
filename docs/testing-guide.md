@@ -152,3 +152,13 @@ afterwards. In `demo.pgsql`, add a line `CREATE TABLE notes (id int);` and run i
 | 12.4 | Answer the second prompt with anything else | `not confirmed; nothing was run` | |
 | 12.5 | With the write task run `BEGIN;`, then ▶ a `SELECT` in the same file | Refused: the file has an open read-write transaction | |
 | 12.6 | With the write task run `ROLLBACK;`, then ▶ the `SELECT` | It runs | |
+
+## Feature 13 — `COPY` to and from files (the COPY pull request)
+Run `zed-db daemon stop` after installing. In `demo.pgsql`, with a table `notes (id int)` holding a few rows:
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 13.1 | ▶ `COPY notes TO STDOUT WITH (FORMAT csv, HEADER);` and type `~/notes.csv` | The file is written; the size is reported | |
+| 13.2 | Run it again with the same file, answering `n` | The file is kept; nothing runs | |
+| 13.3 | `COPY notes FROM STDIN WITH (FORMAT csv, HEADER);` with the write task and `~/notes.csv` | The rows are added and counted | |
+| 13.4 | The same with ▶ on a `"color": "prod"` source | Refused: blocked in a read-only session | |

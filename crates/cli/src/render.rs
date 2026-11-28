@@ -153,12 +153,12 @@ pub fn execution(execution: &Execution) -> String {
     match &execution.outcome {
         Outcome::Failed(failure) => out.push_str(&error(&execution.statement, failure)),
         Outcome::Rows(result) if result.columns.is_empty() => {
-            let affected = plural(result.affected.unwrap_or(0), "row");
-            let _ = writeln!(
-                out,
-                "Done: {affected} affected · {} ms",
-                execution.elapsed_ms
+            // Not every statement counts rows: an export does not.
+            let done = result.affected.map_or_else(
+                || "Done".to_owned(),
+                |count| format!("Done: {} affected", plural(count, "row")),
             );
+            let _ = writeln!(out, "{done} · {} ms", execution.elapsed_ms);
         }
         Outcome::Rows(result) => {
             out.push_str(&table(result));

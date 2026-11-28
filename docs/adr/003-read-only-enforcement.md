@@ -4,6 +4,10 @@
 - **Date:** 2026-11-28
 - **Supersedes** the PostgreSQL row of "Layer 2" in [06 §1.2](../06-read-only-and-agent-native.md).
 
+> **`COPY`:** a read-only transaction does **not** stop `COPY … TO PROGRAM` (seen on PostgreSQL 17: it ran a
+> command on the server inside `BEGIN READ ONLY`) or a `COPY` to a server file. Only the guard does, so it allows
+> `COPY … TO STDOUT` alone.
+
 ## Problem
 The design relied on a session-wide read-only default and called it strong. Tested on PostgreSQL 17, it is not:
 
