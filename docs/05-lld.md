@@ -1,5 +1,7 @@
 # 05 — Low-Level Design (Extension architecture)
 
+> **Phase 0 update:** where this document disagrees with [ADR-002](adr/002-extension-capabilities.md) (extension ID, tasks setup, settings completion, MCP distribution, checksums), ADR-002 is correct.
+
 > Design-level Rust. Check exact `zed_extension_api` signatures against the version pinned in P0-01.
 
 ## 1. Repository layout
@@ -62,8 +64,8 @@ struct ZedDb { cached_binary: Option<String> }
 
 impl ZedDb {
     fn binary(&mut self, id: &LanguageServerId, wt: &zed::Worktree) -> Result<String> {
-        // 1. user override: lsp.zed-db.binary.path
-        if let Some(p) = LspSettings::for_worktree("zed-db", wt).ok().and_then(|s| s.binary).and_then(|b| b.path) { return Ok(p); }
+        // 1. user override: lsp.database-tools.binary.path
+        if let Some(p) = LspSettings::for_worktree("database-tools", wt).ok().and_then(|s| s.binary).and_then(|b| b.path) { return Ok(p); }
         // 2. on PATH (dev builds)
         if let Some(p) = wt.which("zed-db") { return Ok(p); }
         // 3. cached download
@@ -80,7 +82,7 @@ impl ZedDb {
             zed::set_language_server_installation_status(id, &zed::LanguageServerInstallationStatus::Downloading);
             zed::download_file(&asset.download_url, &dir, zed::DownloadedFileType::GzipTar)?;
             zed::make_file_executable(&bin)?;
-            // checksum: verified by the binary itself on first run (`zed-db self-check`) against embedded manifest
+            // download integrity is an open item: ADR-002 finding 6
         }
         self.cached_binary = Some(bin.clone());
         Ok(bin)
@@ -93,7 +95,7 @@ impl zed::Extension for ZedDb {
         Ok(zed::Command { command: self.binary(id, wt)?, args: vec!["lsp".into()], env: wt.shell_env() })
     }
     fn language_server_workspace_configuration(&mut self, _id: &LanguageServerId, wt: &zed::Worktree) -> Result<Option<zed::serde_json::Value>> {
-        Ok(LspSettings::for_worktree("zed-db", wt).ok().and_then(|s| s.settings))
+        Ok(LspSettings::for_worktree("database-tools", wt).ok().and_then(|s| s.settings))
     }
     fn language_server_initialization_options(&mut self, _id: &LanguageServerId, wt: &zed::Worktree) -> Result<Option<zed::serde_json::Value>> {
         Ok(Some(zed::serde_json::json!({ "worktree_root": wt.root_path() })))

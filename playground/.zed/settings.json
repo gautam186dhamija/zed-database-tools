@@ -1,0 +1,4 @@
+// Zed turns inlay hints off by default; the daemon status line needs them.
+{
+  "inlay_hints": { "enabled": true }
+}

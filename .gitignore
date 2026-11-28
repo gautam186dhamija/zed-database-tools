@@ -6,7 +6,8 @@
 
 # Zed extension build artifacts
 extension.wasm
-/grammars/
+# Zed checks grammars out here when building the dev extension.
+extension/grammars/
 *.wasm
 
 # Release packaging

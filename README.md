@@ -13,7 +13,8 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 | 5 | [docs/05-lld.md](docs/05-lld.md) | Low-level design: crates, protocol, drivers, LSP features, TUI, algorithms |
 | 6 | [docs/06-read-only-and-agent-native.md](docs/06-read-only-and-agent-native.md) | Read-only connections (enforced 2 layers) and the agent-native design (MCP, policies, masking, approvals) |
 | 7 | [docs/adr/](docs/adr/) | Architecture decision records. [ADR-001](docs/adr/001-tui-for-results-and-explorer.md) explains why a TUI for now |
-| 8 | [TASKS.md](TASKS.md) | Backlog: epics → tasks with IDs, estimates, dependencies, acceptance criteria |
+| 8 | [docs/phase-0-checklist.md](docs/phase-0-checklist.md) | Manual checks to run in Zed |
+| 9 | [TASKS.md](TASKS.md) | Backlog: epics → tasks with IDs, estimates, dependencies, acceptance criteria |
 
 ## Key decisions (TL;DR)
 
@@ -27,7 +28,7 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
      with data editing. It uses the terminal's ANSI palette, so it follows the active Zed theme.
    - `zed-db mcp` is a context server, so the Zed Agent can browse schemas and run (read-only by default) queries.
 3. **Zed-native glue.** ▶ buttons on each statement come from `runnables.scm` and tasks. Keybindings bind to tasks. Configuration lives in
-   Zed's `settings.json` (`lsp.zed-db.settings`). "Pickers" are the code-actions menu and project-symbols search.
+   Zed's `settings.json` (`lsp.database-tools.settings`). "Pickers" are the code-actions menu and project-symbols search.
 4. **Read-only connections.** Any connection can be opened or switched to read-only. Enforcement happens in the daemon's statement guard
    **and** on the server (session read-only). Prod sources and agents default to read-only.
 5. **Agent-native.** Agents get first-class access through MCP and `--json` CLI: budgeted schema summaries, join-path finder, validated
@@ -40,3 +41,31 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 
 > ⚠️ The extension API evolves. Capabilities marked **[verify]** in the docs are checked in the Phase 0 spike (task P0-01)
 > before any further work is committed.
+
+## Development
+
+Current state: **Phase 0**. Pressing ▶ sends the statement to the background process, which logs it.
+**Nothing connects to a database yet.**
+
+Needs Rust 1.89+ installed through `rustup`, with the `wasm32-wasip2` target.
+
+```bash
+cargo test                                    # unit and end-to-end tests
+cargo clippy --all-targets -- -D warnings
+(cd extension && cargo build --release --target wasm32-wasip2)
+cargo install --path crates/cli --root ~/.local --locked
+```
+
+| Path | Contents |
+|------|----------|
+| `extension/` | The Zed extension: manifest, languages, download and launch. Install this folder as a dev extension |
+| `crates/cli` | The `zed-db` executable |
+| `crates/daemon`, `crates/client_core`, `crates/proto` | Background process, its client, shared protocol |
+| `crates/lsp`, `crates/sql_assist` | Language server, SQL analysis |
+| `crates/drivers`, `crates/tui`, `crates/mcp` | Empty until Phase 1 |
+| `playground/` | Files for manual testing in Zed |
+
+## License
+
+[Apache License 2.0](LICENSE). Third-party material in the extension is listed in
+[extension/THIRD_PARTY_NOTICES.md](extension/THIRD_PARTY_NOTICES.md).

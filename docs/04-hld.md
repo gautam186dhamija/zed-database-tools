@@ -1,5 +1,7 @@
 # 04 — High-Level Design (Extension architecture)
 
+> **Phase 0 update:** where this document disagrees with [ADR-002](adr/002-extension-capabilities.md) (extension ID, tasks setup, settings completion, MCP distribution, checksums), ADR-002 is correct.
+
 ## 1. Context
 
 ```mermaid
@@ -79,7 +81,7 @@ flowchart TB
 
 | Component | Responsibility |
 |-----------|----------------|
-| `extension` (WASM) | Implements `zed::Extension`: `language_server_command` (find/download binary → `zed-db lsp`), `language_server_workspace_configuration` / `initialization_options` (forward `lsp.zed-db.settings`), `context_server_command` (`zed-db mcp`). It also ships languages, grammars, query files and snippets |
+| `extension` (WASM) | Implements `zed::Extension`: `language_server_command` (find/download binary → `zed-db lsp`), `language_server_workspace_configuration` / `initialization_options` (forward `lsp.database-tools.settings`), `context_server_command` (`zed-db mcp`). It also ships languages, grammars, query files and snippets |
 | `proto` | Serde types and RPC messages, shared by all roles |
 | `client_core` | Connect to the daemon (autostart with `zed-db daemon --detach`, wait for socket), version handshake, request/notify API, subscriptions |
 | `daemon` | All state and I/O. Tokio multi-thread runtime. Exits after 10 min with no clients and no open transactions |
@@ -93,9 +95,9 @@ flowchart TB
 | `daemon: AgentPolicy` | Per-source agent access level, allow/deny lists, masking, cost guard, budgets, approvals queue, audit log |
 
 ## 4. Configuration flow
-1. The user edits `lsp.zed-db.settings` in `settings.json` (user or project).
+1. The user edits `lsp.database-tools.settings` in `settings.json` (user or project).
 2. Zed hands the settings to the LSP via `workspace/configuration` / `didChangeConfiguration`. The extension's
-   `language_server_workspace_configuration` returns `LspSettings::for_worktree("zed-db", worktree).settings`.
+   `language_server_workspace_configuration` returns `LspSettings::for_worktree("database-tools", worktree).settings`.
 3. The LSP pushes `RegisterSources { workspace_root, sources, origin }` to the daemon.
 4. The TUI, CLI and MCP don't get settings from Zed, so they ask the daemon for the sources registered for `--workspace <root>`.
    If the daemon has none yet (LSP not started), `client_core` parses Zed's settings files itself (JSONC):
@@ -153,7 +155,7 @@ regenerates changed DDL files → emits `CatalogUpdated{source, changed_objects}
 
 | Data | Location |
 |------|----------|
-| Data source definitions | Zed `settings.json` → `lsp.zed-db.settings.data_sources` |
+| Data source definitions | Zed `settings.json` → `lsp.database-tools.settings.data_sources` |
 | Secrets | OS keychain (`keyring` crate: macOS Keychain, Secret Service/KWallet on Linux, Windows Credential Manager) |
 | Catalog cache | `~/.cache/zed-db/catalog/<fingerprint>.msgpack` |
 | DDL files (go-to-definition targets) | `~/.cache/zed-db/ddl/<source>/<schema>/<kind>/<name>.sql` (begin with `-- zed-db: source=… generated`) |
@@ -172,7 +174,7 @@ regenerates changed DDL files → emits `CatalogUpdated{source, changed_objects}
 - Agents: separate read-only sessions by default, masked results, cost/row/time budgets. Writes only via `propose_change` → dry-run → human approval
   in the TUI. Agents can never approve. Every agent call goes to an append-only audit log. See [06 §2](06-read-only-and-agent-native.md).
 - SSH uses known_hosts verification and fails closed. TLS verify is on by default for non-localhost.
-- Binary download: the extension checks the release asset against a SHA-256 published in the release notes manifest.
+- Binary download: **not verified yet** beyond HTTPS from GitHub (ADR-002 finding 6).
 
 ## 8. Non-functional requirements
 
