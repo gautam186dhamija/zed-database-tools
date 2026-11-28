@@ -3,7 +3,10 @@
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -14,6 +17,33 @@ use zed_db_proto::{
 
 use crate::{files, sessions::lock, sessions::rpc_error, tunnels::Tunnels};
 
+/// Keeps a slow load from replacing the result of one that started after it,
+/// which has seen at least as much.
+#[derive(Default)]
+struct Order {
+    started: AtomicU64,
+    /// For each key, when the load whose result is kept had started.
+    kept: Mutex<HashMap<CatalogKey, u64>>,
+}
+
+impl Order {
+    /// Taken before a load reads anything.
+    fn start(&self) -> u64 {
+        self.started.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Runs `keep`, one load at a time, unless a later one has been kept.
+    fn keep(&self, key: &CatalogKey, started: u64, keep: impl FnOnce()) -> bool {
+        let mut kept = lock(&self.kept);
+        if kept.get(key).is_some_and(|newer| *newer > started) {
+            return false;
+        }
+        kept.insert(key.clone(), started);
+        keep();
+        true
+    }
+}
+
 pub struct Catalogs {
     directory: PathBuf,
     tunnels: Arc<Tunnels>,
@@ -23,6 +53,7 @@ pub struct Catalogs {
     loading: Mutex<HashMap<CatalogKey, bool>>,
     /// Keys loaded since this daemon started; older disk copies may be stale.
     fresh: Mutex<HashSet<CatalogKey>>,
+    order: Order,
 }
 
 impl Catalogs {
@@ -33,6 +64,7 @@ impl Catalogs {
             loaded: Mutex::default(),
             loading: Mutex::default(),
             fresh: Mutex::default(),
+            order: Order::default(),
         }
     }
 
@@ -72,6 +104,7 @@ impl Catalogs {
     /// disturbed and uncommitted changes are not picked up.
     pub async fn refresh(&self, spec: &ConnectionSpec) -> Result<u64, RpcError> {
         let key = CatalogKey::from(spec);
+        let started = self.order.start();
         let mut session = self.tunnels.connect(spec, AccessMode::ReadOnly).await?;
         let catalog = session.catalog().await.map_err(rpc_error)?;
         let relations = catalog.relations.len() as u64;
@@ -81,12 +114,14 @@ impl Catalogs {
                 u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
             });
         let snapshot = CatalogSnapshot { revision, catalog };
-        if let Err(error) = self.store(&key, &snapshot) {
-            tracing::warn!("cannot cache the catalog: {error:#}");
-        }
-        lock(&self.loaded).insert(key.clone(), Arc::new(snapshot));
+        let kept = self.order.keep(&key, started, || {
+            if let Err(error) = self.store(&key, &snapshot) {
+                tracing::warn!("cannot cache the catalog: {error:#}");
+            }
+            lock(&self.loaded).insert(key.clone(), Arc::new(snapshot));
+        });
         lock(&self.fresh).insert(key);
-        tracing::info!(source = ?spec.source, relations, "catalog loaded");
+        tracing::info!(source = ?spec.source, relations, kept, "catalog loaded");
         Ok(relations)
     }
 
@@ -126,5 +161,33 @@ impl Catalogs {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_load_cannot_replace_a_newer_one() {
+        let order = Order::default();
+        let key = CatalogKey {
+            host: "h".into(),
+            port: 1,
+            database: None,
+            user: "u".into(),
+            via: None,
+            oracle: None,
+        };
+        let other = CatalogKey {
+            port: 2,
+            ..key.clone()
+        };
+        let (first, elsewhere, second) = (order.start(), order.start(), order.start());
+        assert!(order.keep(&key, second, || {}));
+        assert!(!order.keep(&key, first, || panic!("kept the older load")));
+        // Another database's loads are separate, and later ones still count.
+        assert!(order.keep(&other, elsewhere, || {}));
+        assert!(order.keep(&key, order.start(), || {}));
     }
 }
