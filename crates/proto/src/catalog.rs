@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ConnectionSpec, SshSpec};
+use crate::{ConnectionSpec, OracleSpec, SshSpec};
 
 /// What decides which catalog applies: where a connection goes and who it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -13,6 +13,8 @@ pub struct CatalogKey {
     pub user: String,
     /// The same address means a different server behind another SSH host.
     pub via: Option<String>,
+    /// Oracle's other settings that decide the database or what is seen.
+    pub oracle: Option<OracleSpec>,
 }
 
 impl From<&ConnectionSpec> for CatalogKey {
@@ -23,6 +25,7 @@ impl From<&ConnectionSpec> for CatalogKey {
             database: spec.database.clone(),
             user: spec.user.clone(),
             via: spec.ssh.as_ref().map(SshSpec::address),
+            oracle: spec.oracle.clone(),
         }
     }
 }
@@ -46,6 +49,10 @@ pub enum ObjectKind {
     Extension,
     /// A MySQL scheduled event.
     Event,
+    /// An Oracle package, whose members are its detail.
+    Package,
+    /// Another name for an Oracle object.
+    Synonym,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

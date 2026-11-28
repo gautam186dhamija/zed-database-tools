@@ -215,11 +215,7 @@ impl LanguageServer for Backend {
         else {
             return Ok(None);
         };
-        let catalog = if dialect == Dialect::Oracle {
-            None
-        } else {
-            self.catalog(&at.text_document.uri, &text, dialect).await
-        };
+        let catalog = self.catalog(&at.text_document.uri, &text, dialect).await;
         let offset = position::offset(&text, at.position);
         let completion = zed_db_sql_assist::complete(&text, offset, dialect, catalog.as_deref());
         let replace = Range::new(

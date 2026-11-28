@@ -8,7 +8,8 @@
 
 mod common;
 
-use common::{Sandbox, text};
+use common::{LanguageClient, Sandbox, text};
+use serde_json::json;
 
 struct Ran {
     ok: bool,
@@ -111,4 +112,91 @@ fn statements_blocks_and_read_only_work_through_the_daemon() {
     assert!(!failed.ok);
     assert_has(&failed, "ERROR [ORA-00904]");
     run(&sandbox, "drop table cli_t purge", WRITE);
+}
+
+#[test]
+fn the_schema_loads_and_completes_in_the_editor() {
+    let Some(sandbox) = sandbox() else { return };
+    for sql in [
+        "drop table lsp_books purge",
+        "drop table lsp_authors purge",
+        "drop table \"Lsp Notes\" purge",
+    ] {
+        run(&sandbox, sql, WRITE);
+    }
+    for sql in [
+        "create table lsp_authors (id number primary key, name varchar2(40))",
+        "create table lsp_books (id number primary key, price number(8,2), \
+         author_id number references lsp_authors (id))",
+        "create table \"Lsp Notes\" (\"Body\" varchar2(40))",
+    ] {
+        let ran = run(&sandbox, sql, WRITE);
+        assert!(ran.ok, "{sql}: {}", ran.out);
+    }
+    let output = sandbox
+        .command(&["schema", "--source", "ora"])
+        .env("ORACLE_TEST_PASSWORD", "zdbtest")
+        .env_remove("LD_LIBRARY_PATH")
+        .output()
+        .unwrap();
+    assert!(
+        text(&output.stdout).contains("tables and views"),
+        "{}{}\n{}",
+        text(&output.stdout),
+        text(&output.stderr),
+        sandbox.daemon_log()
+    );
+
+    let mut editor = LanguageClient::start(&sandbox);
+    editor.request("initialize", json!({"capabilities": {}}));
+    editor.notify("initialized", json!({}));
+    let file = sandbox.sql_file("");
+    let uri = format!("file://{}", file.display().to_string().replace(' ', "%20"));
+    // Written in lower case, as people do.
+    let lines = [
+        "select b.pri from lsp_books b join ",
+        "select * from lsp_books b join lsp_authors a on ",
+        "select * from lspn",
+        "select bo from \"Lsp Notes\"",
+    ];
+    editor.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": uri, "languageId": "oracle sql", "version": 1,
+            "text": format!("-- zed-db: source=ora\n{}", lines.join(";\n"))}}),
+    );
+    let mut first = |line: usize, character: usize| {
+        let reply = editor.request(
+            "textDocument/completion",
+            json!({"textDocument": {"uri": uri},
+                "position": {"line": line + 1, "character": character}}),
+        );
+        let items = reply["items"].as_array().unwrap();
+        items
+            .first()
+            .map(|item| item["textEdit"]["newText"].as_str().unwrap().to_owned())
+            .unwrap_or_default()
+    };
+    assert_eq!(first(0, "select b.pri".len()), "PRICE");
+    assert_eq!(
+        first(0, lines[0].len()),
+        "LSP_AUTHORS la ON la.ID = b.AUTHOR_ID"
+    );
+    assert_eq!(first(1, lines[1].len()), "a.ID = b.AUTHOR_ID");
+    assert_eq!(first(2, lines[2].len()), "\"Lsp Notes\"");
+    assert_eq!(first(3, "select bo".len()), "\"Body\"");
+
+    // What completion writes must run.
+    let joined = run(
+        &sandbox,
+        "select b.PRICE from lsp_books b join LSP_AUTHORS la ON la.ID = b.AUTHOR_ID",
+        &[],
+    );
+    assert!(joined.ok, "{}", joined.out);
+    for sql in [
+        "drop table lsp_books purge",
+        "drop table lsp_authors purge",
+        "drop table \"Lsp Notes\" purge",
+    ] {
+        run(&sandbox, sql, WRITE);
+    }
 }

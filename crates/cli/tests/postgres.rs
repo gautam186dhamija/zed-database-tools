@@ -660,6 +660,7 @@ fn catalog(db: &Database) -> Option<zed_db_proto::Catalog> {
         database: Some("zdbtest".into()),
         user: "postgres".into(),
         via: None,
+        oracle: None,
     };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

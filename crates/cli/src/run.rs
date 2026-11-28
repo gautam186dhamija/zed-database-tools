@@ -11,7 +11,7 @@ use zed_db_client_core::{
     Client,
     access::{self, Header, Requested},
     secrets,
-    settings::{self, DEFAULT_MAX_ROWS, DataSource, Driver, Origin, Password, Settings},
+    settings::{self, DEFAULT_MAX_ROWS, DataSource, Origin, Password, Settings},
     trust,
 };
 use zed_db_proto::{
@@ -331,10 +331,6 @@ pub async fn schema(paths: &Paths, args: SchemaArgs) -> Result<()> {
         .sources
         .get(&name)
         .with_context(|| format!("no data source named {name:?}"))?;
-    anyhow::ensure!(
-        source.driver != Driver::Oracle,
-        "Oracle schemas cannot be loaded yet"
-    );
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     if let Origin::Project(project) = origin {
         approve(paths, project, &name, source, interactive)?;

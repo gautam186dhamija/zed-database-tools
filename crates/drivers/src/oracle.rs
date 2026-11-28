@@ -17,6 +17,8 @@
 //! Oracle 23 any autonomous function can write, so the guard is much of the
 //! protection there. A user without write rights is the only guarantee.
 
+mod catalog;
+
 use std::{
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
@@ -24,7 +26,7 @@ use std::{
 
 use ::oracle as oci;
 use zed_db_proto::{
-    AccessMode, Catalog, Column, ConnectionSpec, DatabaseError, OracleRole, Outcome, QueryResult,
+    AccessMode, Column, ConnectionSpec, DatabaseError, OracleRole, Outcome, QueryResult,
     StatementKind, TlsMode, TxState,
 };
 
@@ -143,12 +145,6 @@ impl Session {
 
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
-    }
-
-    pub async fn catalog(&mut self) -> Result<Catalog, DriverError> {
-        Err(DriverError::Catalog(
-            "Oracle schemas cannot be read yet".into(),
-        ))
     }
 
     pub async fn execute(&mut self, statement: Statement<'_>) -> Result<Outcome, DriverError> {

@@ -485,11 +485,16 @@ mod explorer {
     }
 
     #[test]
-    fn oracle_cannot_be_loaded_and_nothing_panics_when_empty() {
+    fn oracle_loads_too_and_nothing_panics_when_empty() {
         let mut app = open_explorer();
         go(&mut app, "legacy");
-        assert_eq!(keys(&mut app, "r"), None);
-        assert!(screen(&mut app).contains("Oracle schemas cannot be loaded yet"));
+        assert_eq!(
+            keys(&mut app, "r"),
+            Some(Effect::Start(Job {
+                source: "legacy".into(),
+                kind: JobKind::Load,
+            }))
+        );
         keys(&mut app, "/nothing at all");
         press(&mut app, KeyCode::Enter);
         app.explorer.sources.clear();

@@ -94,7 +94,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** Schemas, tables, views, columns, primary and foreign keys, comments and functions on PG 14/17. Also indexes, constraints, triggers, sequences, types, procedures and extensions. **Missing:** users and privileges, partitions, incremental reload (every load is full).
 - [~] **E3-02 · MySQL introspection** (B02, B03, B06, batching per schema) · 3d · E2-03
   **Status:** Tables, views, columns, keys, indexes, foreign keys, checks, triggers, functions, procedures, events and MariaDB sequences, tested on MySQL 5.7, 8.4 and MariaDB 11; completion and explorer use them. **Missing:** loading one database at a time (all load at once), the server's own databases, view and routine source text.
-- [ ] **E3-03 · Oracle introspection** (B02, B03, B05 packages/synonyms; ALL_/DBA_; lazy ALL_ARGUMENTS) · 4d · E2-04
+- [~] **E3-03 · Oracle introspection** (B02, B03, B05 packages/synonyms; ALL_/DBA_; lazy ALL_ARGUMENTS) · 4d · E2-04
+  **Status:** Tables, views, materialized views, columns, comments, keys, checks, indexes, triggers, functions, procedures, packages (member names), synonyms, sequences and types, from the `ALL_` views, tested on 23ai Free. Completion, the explorer and the editor use them. **Missing:** `DBA_` views, arguments of packaged routines, source text and definitions, Oracle's own schemas, loading incrementally, a measurement on a large schema, 19c.
 - [~] **E3-04 · Catalog cache on disk + rev/delta API + `CatalogUpdated` events** · 2d · E3-01 — AC: B10, B11. Cold start loads 5k tables in < 300 ms.
   **Status:** Cached in memory and on disk, with a revision number; loads after the first run and again after schema changes; `zed-db schema` loads on demand. **Missing:** deltas, `CatalogUpdated` events, the 5k-table cold-start measurement.
 - [ ] **E3-05 · DDL generation & DDL files** · 3d · E3-01..03 — AC: F01, G01 (view). Files regenerate on change.
@@ -102,7 +103,7 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 
 ### Epic E4 · `sql_assist` (M2)
 - [~] **E4-01 · Dialect descriptors** (keywords, reserved, functions, quoting, case fold) ×3 · 3d · E1-01
-  **Status:** PostgreSQL reserved words and quoting; short keyword lists for all three. **Missing:** full descriptors, functions, MySQL and Oracle rules.
+  **Status:** Reserved words and quoting for PostgreSQL, MySQL and Oracle; short keyword lists for all three. **Missing:** full descriptors and functions.
 - [~] **E4-02 · Error-tolerant lexer + fuzzing** · 3d · E4-01
   **Status:** A lexer with positions that accepts unfinished input, tested at every cursor position of a broken sample. **Missing:** fuzzing.
 - [~] **E4-03 · Statement splitter** (PG `$$`, MySQL `DELIMITER`, Oracle `/` and SQL*Plus) + incremental · 4d · E4-02 — AC: C04. Corpus of ≥ 150 tricky cases passes.
@@ -112,7 +113,7 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E4-05 · Skeleton parser & completion context** · 5d · E4-03
   **Status:** Token-based reading of the half-typed statement (PostgreSQL). **Missing:** a skeleton parser: subquery scoping, columns of `WITH` queries and subqueries.
 - [~] **E4-06 · Completion engine + ranking + FK joins** · 4d · E4-05, E3-04 — AC: D02–D05. p95 < 30 ms on the 100k-column catalog.
-  **Status:** Tables, columns, aliases, schemas, functions, foreign-key joins and `ON` conditions. Release build under 20 ms with 5k tables / 100k columns (single runs, not a p95). **Missing:** ranking by usage; MySQL and Oracle catalogs.
+  **Status:** Tables, columns, aliases, schemas, functions, foreign-key joins and `ON` conditions for all three databases. Release build under 20 ms with 5k tables / 100k columns (PostgreSQL catalog; single runs, not a p95). **Missing:** ranking by usage, completing package members or through synonyms.
 - [~] **E4-07 · Resolver (aliases, CTEs, search_path/current schema)** · 3d · E4-05 — AC: D07 groundwork.
   **Status:** Table aliases and `search_path`; `WITH` names are offered. **Missing:** columns of `WITH` queries and subqueries.
 - [ ] **E4-08 · Basic formatter** · 3d · E4-02 — AC: D13. Idempotent. Never changes token text.
@@ -170,7 +171,7 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** Record view.
 - [ ] **E7-10 · Output, Plan, History, Sessions tabs** · 3d · E6-05..07 — AC: C09, C11, C13, H01.
 - [~] **E7-11 · Explorer (tree, filter, kinds, groups, actions)** · 4d · E3-04 — AC: B01–B09, B14, B16, A25.
-  **Status:** Groups, sources, schemas, tables, views, materialized views, foreign tables, columns, keys and constraints, indexes, triggers, functions, procedures, sequences, types, extensions; search; hidden system schemas and empty folders; copy names; open a table read-only. **Missing:** choosing which kinds to show, a pinned side column, connection status dots, users and roles, MySQL and Oracle objects, opening a table from the editor.
+  **Status:** Groups, sources, schemas, tables, views, materialized views, foreign tables, columns, keys and constraints, indexes, triggers, functions, procedures, sequences, types, extensions, MySQL events, Oracle packages and synonyms; search; hidden system schemas and empty folders; copy names; open a table read-only. **Missing:** choosing which kinds to show, a pinned side column, connection status dots, users and roles, opening a table from the editor.
 - [~] **E7-12 · Drop/truncate with confirmation; SQL generator** · 1d · E7-11 — AC: F04 (P1 part), F07.
   **Status:** Copying SELECT, INSERT and UPDATE for a table. **Missing:** drop and truncate (they need confirmed writes, E6-12).
 - [~] **E7-13 · Export to file (CSV/TSV/JSON/SQL/MD) with progress & cancel** · 2d · E6-03 — AC: E17.

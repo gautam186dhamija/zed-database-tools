@@ -10,8 +10,8 @@ use zed_db_client_core::{
     trust,
 };
 use zed_db_proto::{
-    AccessMode, ClientKind, ConnectionSpec, ErrorCode, ExecuteRequest, Outcome, Request, Response,
-    RpcError, Secret, paths::Paths,
+    AccessMode, ClientKind, ConnectionSpec, Dialect, ErrorCode, ExecuteRequest, Outcome, Request,
+    Response, RpcError, Secret, paths::Paths,
 };
 use zed_db_sql_assist::quote_identifier;
 
@@ -72,11 +72,7 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             path: EXPLORER_PATH.into(),
             row: 1,
             column: 1,
-            selection: Some(format!(
-                "SELECT * FROM {}.{} LIMIT {TABLE_ROWS}",
-                quote_identifier(schema, connection.driver),
-                quote_identifier(table, connection.driver)
-            )),
+            selection: Some(first_rows(schema, table, connection.driver)),
             dialect: connection.driver,
             connection,
             mode: AccessMode::ReadOnly,
@@ -84,6 +80,20 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             max_rows: 1,
         })),
     }
+}
+
+/// The query behind opening a table.
+fn first_rows(schema: &str, table: &str, dialect: Dialect) -> String {
+    let limit = if dialect == Dialect::Oracle {
+        format!("FETCH FIRST {TABLE_ROWS} ROWS ONLY")
+    } else {
+        format!("LIMIT {TABLE_ROWS}")
+    };
+    format!(
+        "SELECT * FROM {}.{} {limit}",
+        quote_identifier(schema, dialect),
+        quote_identifier(table, dialect)
+    )
 }
 
 fn outcome(reply: anyhow::Result<Response>, from_environment: bool) -> JobOutcome {

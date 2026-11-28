@@ -345,10 +345,6 @@ impl App {
             },
             KeyCode::Char('r') => {
                 let source = explorer.sources.get(explorer.current_source()?)?;
-                if source.key().is_none() {
-                    self.message = Some("Oracle schemas cannot be loaded yet".into());
-                    return None;
-                }
                 let job = Job {
                     source: source.name.clone(),
                     kind: JobKind::Load,

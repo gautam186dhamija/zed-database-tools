@@ -1,9 +1,7 @@
 # Using Oracle
 
-Statements run from `.pls` files (also `.pks`, `.pkb`, `.plb`, `.pck`) with the same ▶, results and results grid as
-[PostgreSQL](postgresql.md). Passwords and SSH tunnels work the same way.
-
-**Not there yet:** schema completion and the schema explorer for Oracle.
+Statements run from `.pls` files (also `.pks`, `.pkb`, `.plb`, `.pck`) with the same ▶, results, results grid,
+completion and schema explorer as [PostgreSQL](postgresql.md). Passwords and SSH tunnels work the same way.
 
 Tested with Oracle Database 23ai Free and Instant Client 23.26 on Linux. **Not yet tested:** older servers such as
 19c, macOS, Windows, wallets and TCPS.
@@ -54,6 +52,16 @@ must set `"tls": "disable"`; where the network is not trusted, add an `ssh` tunn
 - Dates show as `YYYY-MM-DD HH:MM:SS`. Binary values show as hexadecimal, and values with no text form as their type.
 - Large results are read fully, then cut.
 - SQL*Plus commands such as `SHOW` and `DESCRIBE` are not SQL and do not work.
+
+## Schema, completion and explorer
+The schemas read are those Oracle does not maintain itself, plus your current schema (unless it is `SYS` or
+`SYSTEM`), and only what your user can see. The explorer shows tables, views, materialized views, columns, keys,
+checks, indexes, triggers, functions, procedures, packages with their member names, sequences, types and synonyms.
+Completion writes names as Oracle stores them, usually upper case, and quotes them only where needed. The first load
+after the database starts can take ten seconds or more; the test database then takes under three.
+
+**Not there yet:** the `DBA_` views; source text and definitions of views and code; arguments of packaged
+procedures; completing package members, or columns through a synonym; Oracle's own objects, such as `DUAL`.
 
 ## Read-only mode
 **Oracle protects less than PostgreSQL or MySQL.** See [ADR-005](adr/005-oracle-read-only.md).

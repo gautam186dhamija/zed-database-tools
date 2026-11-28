@@ -126,3 +126,15 @@ Docker; the first start takes a few minutes and about 2 GB of memory), run `zed-
 | 10.5 | The same block, choosing read-only | Refused: PL/SQL blocks are not allowed | |
 | 10.6 | ▶ the `CREATE TABLE`, read-only | Refused: blocked in a read-only session | |
 | 10.7 | `zed-db ui` after 10.3 | The result opens in the grid, numbers aligned right | |
+
+## Feature 11 — Oracle schema: completion and explorer (the Oracle schema pull request)
+After Feature 10, run these two with ▶, read-write:
+`CREATE TABLE authors (id NUMBER PRIMARY KEY)` and
+`CREATE TABLE books (id NUMBER PRIMARY KEY, author_id NUMBER REFERENCES authors (id))`.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 11.1 | `zed-db schema --source playground_oracle` in `playground/` | Reports the tables loaded | |
+| 11.2 | In `demo.pls`, type `select * from books b join ` | The join to `AUTHORS` with its `ON` is offered first | |
+| 11.3 | `zed-db ui`, then `b`, `r` on the Oracle source, and expand it | `ZDB` with tables, columns and keys | |
+| 11.4 | On a table press `Enter` | Its rows open in the grid | |

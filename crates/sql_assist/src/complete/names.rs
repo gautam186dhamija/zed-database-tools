@@ -1,4 +1,4 @@
-//! Naming rules of PostgreSQL, and of MySQL and MariaDB.
+//! Naming rules of PostgreSQL, of MySQL and MariaDB, and of Oracle.
 
 use zed_db_proto::Dialect;
 
@@ -376,6 +376,120 @@ const MYSQL_RESERVED: &[&str] = &[
     "zerofill",
 ];
 
+/// Oracle's reserved words, from `V$RESERVED_WORDS` and its documentation.
+const ORACLE_RESERVED: &[&str] = &[
+    "access",
+    "add",
+    "all",
+    "alter",
+    "and",
+    "any",
+    "as",
+    "asc",
+    "audit",
+    "between",
+    "by",
+    "char",
+    "check",
+    "cluster",
+    "column",
+    "comment",
+    "compress",
+    "connect",
+    "create",
+    "current",
+    "date",
+    "decimal",
+    "default",
+    "delete",
+    "desc",
+    "distinct",
+    "drop",
+    "else",
+    "except",
+    "exclusive",
+    "exists",
+    "file",
+    "float",
+    "for",
+    "from",
+    "grant",
+    "group",
+    "having",
+    "identified",
+    "immediate",
+    "in",
+    "increment",
+    "index",
+    "initial",
+    "insert",
+    "integer",
+    "intersect",
+    "into",
+    "is",
+    "level",
+    "like",
+    "lock",
+    "long",
+    "maxextents",
+    "minus",
+    "mlslabel",
+    "mode",
+    "modify",
+    "noaudit",
+    "nocompress",
+    "not",
+    "nowait",
+    "null",
+    "number",
+    "of",
+    "offline",
+    "on",
+    "online",
+    "option",
+    "or",
+    "order",
+    "pctfree",
+    "prior",
+    "privileges",
+    "public",
+    "raw",
+    "rename",
+    "resource",
+    "revoke",
+    "row",
+    "rowid",
+    "rownum",
+    "rows",
+    "select",
+    "session",
+    "set",
+    "share",
+    "size",
+    "smallint",
+    "start",
+    "successful",
+    "synonym",
+    "sysdate",
+    "table",
+    "then",
+    "to",
+    "trigger",
+    "uid",
+    "union",
+    "unique",
+    "update",
+    "user",
+    "validate",
+    "values",
+    "varchar",
+    "varchar2",
+    "view",
+    "whenever",
+    "where",
+    "with",
+];
+
 /// Words that may follow a table name, so are never its alias. Includes some
 /// that PostgreSQL does not reserve.
 const CLAUSE_WORDS: &[&str] = &[
@@ -387,18 +501,31 @@ pub fn is_reserved(word: &str) -> bool {
 }
 
 pub fn can_be_alias(word: &str, dialect: Dialect) -> bool {
-    let reserved = if dialect == Dialect::MySql {
-        MYSQL_RESERVED.contains(&word)
-    } else {
-        is_reserved(word)
+    let reserved = match dialect {
+        Dialect::MySql => MYSQL_RESERVED.contains(&word),
+        Dialect::Oracle => ORACLE_RESERVED.contains(&word) || is_reserved(word),
+        Dialect::Postgres => is_reserved(word),
     };
     !reserved && !CLAUSE_WORDS.contains(&word)
+}
+
+/// Whether Oracle accepts `word` as a name without quotes.
+pub fn is_bare(word: &str) -> bool {
+    word.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '#'))
+        && !ORACLE_RESERVED.contains(&word.to_ascii_lowercase().as_str())
 }
 
 /// Writes `name` so that the server reads back exactly this name.
 pub fn quote(name: &str, dialect: Dialect) -> String {
     let first = name.chars().next();
-    let (plain, mark) = if dialect == Dialect::MySql {
+    let (plain, mark) = if dialect == Dialect::Oracle {
+        // A bare name means its upper case form.
+        let plain = is_bare(name) && !name.chars().any(|c| c.is_ascii_lowercase());
+        (plain, '"')
+    } else if dialect == Dialect::MySql {
         // MySQL keeps the case of a name written bare.
         let plain = !name.chars().all(|c| c.is_ascii_digit())
             && name

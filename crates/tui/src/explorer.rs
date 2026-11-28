@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use zed_db_client_core::settings::{DataSource, Driver, Origin, Settings};
+use zed_db_client_core::settings::{DataSource, Origin, Settings};
 use zed_db_proto::{
     Catalog, CatalogKey, Dialect, ObjectKind, Relation, RelationKind, TablePart, TablePartKind,
 };
@@ -23,10 +23,8 @@ pub struct Source {
 }
 
 impl Source {
-    /// `None` for databases that cannot be browsed yet.
-    pub fn key(&self) -> Option<CatalogKey> {
-        (self.definition.driver != Driver::Oracle)
-            .then(|| CatalogKey::from(&self.definition.connection(&self.name, None)))
+    pub fn key(&self) -> CatalogKey {
+        CatalogKey::from(&self.definition.connection(&self.name, None))
     }
 }
 
@@ -302,8 +300,6 @@ impl Tree<'_> {
         }
         if source.busy {
             detail.push_str(" · working…");
-        } else if source.key().is_none() {
-            detail.push_str(" · cannot be browsed yet");
         } else if source.catalog.is_none() {
             detail.push_str(" · press r to load");
         }
@@ -397,10 +393,12 @@ impl Tree<'_> {
         });
         for (kind, title) in [
             (ObjectKind::Procedure, "procedures"),
+            (ObjectKind::Package, "packages"),
             (ObjectKind::Sequence, "sequences"),
             (ObjectKind::Type, "types"),
             (ObjectKind::Extension, "extensions"),
             (ObjectKind::Event, "events"),
+            (ObjectKind::Synonym, "synonyms"),
         ] {
             let found: Vec<_> = catalog
                 .objects

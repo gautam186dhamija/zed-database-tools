@@ -136,9 +136,8 @@ async fn refresh(app: &mut App, daemon: &mut Option<Client>, paths: &Paths) {
 async fn load_catalogs(app: &mut App, daemon: &mut Client) {
     let mut changed = false;
     for source in &mut app.explorer.sources {
-        let Some(key) = source.key() else { continue };
         let request = Request::Catalog {
-            key,
+            key: source.key(),
             known_revision: source.revision,
         };
         if let Ok(Response::Catalog(CatalogReply::Snapshot(snapshot))) =

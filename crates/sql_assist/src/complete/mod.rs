@@ -1,5 +1,4 @@
-//! Schema-aware completion. Only PostgreSQL uses a catalog so far; other
-//! dialects get keywords.
+//! Schema-aware completion. Without a catalog there are only keywords.
 
 mod context;
 mod names;
@@ -13,7 +12,7 @@ use zed_db_proto::{Catalog, Dialect, ForeignKey, Relation, RelationKind};
 
 use self::{
     context::{Context, Part, TableRef},
-    names::{alias_for, quote},
+    names::{alias_for, is_bare, quote},
 };
 
 /// More than this and the editor is told to ask again as typing continues.
@@ -68,7 +67,6 @@ pub fn complete(
         prefix: context.prefix.to_lowercase(),
         items: Vec::new(),
     };
-    let catalog = catalog.filter(|_| dialect != Dialect::Oracle);
     match catalog {
         Some(catalog) => Completer::new(catalog, &context, dialect).collect(&mut found),
         None => found.keywords(dialect, &context.prefix),
@@ -256,6 +254,20 @@ impl<'a> Completer<'a> {
         quote(name, self.dialect)
     }
 
+    /// Writes an alias or table name taken from the statement.
+    fn reference(&self, name: &str) -> String {
+        // An Oracle name written bare was lowercased when read, and quoted
+        // like that it would no longer mean the same.
+        if self.dialect == Dialect::Oracle
+            && is_bare(name)
+            && !self.catalog.relations.iter().any(|r| r.name == name)
+        {
+            name.to_owned()
+        } else {
+            self.quote(name)
+        }
+    }
+
     /// Whether a name as read from the statement means a name in the catalog.
     fn same(&self, written: &str, name: &str) -> bool {
         fold(written, self.dialect) == fold(name, self.dialect)
@@ -428,7 +440,7 @@ impl<'a> Completer<'a> {
             for (table, relation) in &tables {
                 let name = table.qualifier();
                 found.add(name, 0, || {
-                    (self.quote(name), Kind::Alias, relation.name.clone())
+                    (self.reference(name), Kind::Alias, relation.name.clone())
                 });
             }
         }
@@ -584,9 +596,9 @@ impl<'a> Completer<'a> {
             .map(|(a, b)| {
                 format!(
                     "{}.{} = {}.{}",
-                    self.quote(left),
+                    self.reference(left),
                     self.quote(a),
-                    self.quote(right),
+                    self.reference(right),
                     self.quote(b)
                 )
             })
@@ -617,7 +629,7 @@ impl<'a> Completer<'a> {
             detail.push_str(" · not null");
         }
         let insert = match qualify {
-            Some(table) => format!("{}.{}", self.quote(table), self.quote(&column.name)),
+            Some(table) => format!("{}.{}", self.reference(table), self.quote(&column.name)),
             None => self.quote(&column.name),
         };
         found.items.push(Item {
@@ -634,12 +646,13 @@ impl<'a> Completer<'a> {
     }
 }
 
-/// A name as compared: MySQL's column and alias names ignore case.
+/// A name as compared. MySQL's column and alias names ignore case. Oracle reads
+/// a bare name as upper case, and names differing only by case are rare.
 fn fold(name: &str, dialect: Dialect) -> Cow<'_, str> {
-    if dialect == Dialect::MySql {
-        Cow::Owned(name.to_lowercase())
-    } else {
+    if dialect == Dialect::Postgres {
         Cow::Borrowed(name)
+    } else {
+        Cow::Owned(name.to_lowercase())
     }
 }
 
