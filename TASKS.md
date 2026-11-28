@@ -82,7 +82,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
   **Status:** CI job for PG 14 and 17 using Docker and a script. **Missing:** MySQL and Oracle.
 - [ ] **E2-09 · `COPY` support** (`COPY … TO STDOUT` / `FROM STDIN` with local files) · 2d · E2-02, E6-01 — AC: export and import round-trip. Cancellable. `COPY FROM` is blocked in read-only sessions.
-- [ ] **E2-10 · PostgreSQL over Unix sockets: tests and fixes** · 0.5d · E2-02 — AC: connect, query and cancel through a socket, covered in CI on Linux.
+- [x] **E2-10 · PostgreSQL over Unix sockets: tests and fixes** · 0.5d · E2-02 — AC: connect, query and cancel through a socket, covered in CI on Linux.
+  **Status:** Tested through a socket relay to the test server, whose own socket is inside its container.
 
 ### Epic E3 · Schema service (M1)
 - [~] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02

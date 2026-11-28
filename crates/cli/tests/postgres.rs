@@ -48,7 +48,7 @@ impl Database {
         sandbox.settings(&format!(
             r#"{{"default_source": "pg", "max_rows": 5, "data_sources": {{
                 "pg": {}, "plain": {}, "required": {}, "unverified": {}, "verified": {},
-                "wrongname": {}, "prod": {}, "nopassword": {}
+                "wrongname": {}, "prod": {}, "nopassword": {}, "socket": {}
             }}}}"#,
             source(""),
             source(r#", "tls": "disable""#),
@@ -61,6 +61,10 @@ impl Database {
             source("").replace(
                 r#""password": {"env": "PG_TEST_PASSWORD"}"#,
                 r#""tls": null"#
+            ),
+            source("").replace(
+                "127.0.0.1",
+                &sandbox.root.join("pgsock").display().to_string()
             ),
         ));
         let file = sandbox.sql_file("");
@@ -472,6 +476,71 @@ fn stopping_the_client_cancels_the_statement() {
         let after = db.run_in(&db.file, "select 'usable'", flags);
         assert_has(&after, "usable");
     }
+}
+
+/// Serves a Unix socket where PostgreSQL would, relaying to the test server.
+/// The server is in a container, whose own socket cannot be reached from here.
+#[cfg(unix)]
+fn socket_relay(directory: &std::path::Path, port: u16) {
+    use std::{net::TcpStream, os::unix::net::UnixListener};
+    std::fs::create_dir_all(directory).unwrap();
+    let listener = UnixListener::bind(directory.join(format!(".s.PGSQL.{port}"))).unwrap();
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let client = client.unwrap();
+            let server = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let (mut from_client, mut to_server) =
+                (client.try_clone().unwrap(), server.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from_client, &mut to_server);
+                let _ = to_server.shutdown(std::net::Shutdown::Write);
+            });
+            let (mut from_server, mut to_client) = (server, client);
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from_server, &mut to_client);
+                let _ = to_client.shutdown(std::net::Shutdown::Write);
+            });
+        }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unix_socket_connects_queries_and_cancels() {
+    let Some(db) = Database::new("t_socket") else {
+        return;
+    };
+    let port = std::env::var("ZDB_TEST_PG_PORT").unwrap().parse().unwrap();
+    socket_relay(&db.sandbox.root.join("pgsock"), port);
+    let socket = &["--source", "socket"];
+    let ran = db.run_in(&db.file, "select 'by' || ' socket' as via", socket);
+    assert_has(&ran, "by socket");
+
+    let running = "select count(*) as running from pg_stat_activity \
+                   where state = 'active' and query like 'select pg_sleep(4_)'";
+    let count = |expected: &str| {
+        let started = Instant::now();
+        loop {
+            let ran = db.run_in(&db.other_file(), running, socket);
+            if ran.out.contains(expected) && ran.out.contains("1 row") {
+                let value = ran.out.lines().nth_back(1).map(str::trim);
+                if value == Some(expected) {
+                    return;
+                }
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "{}", ran.out);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let mut client = db
+        .command(&db.file, "select pg_sleep(40)", socket)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    count("1");
+    client.kill().unwrap();
+    client.wait().unwrap();
+    count("0");
 }
 
 #[test]
