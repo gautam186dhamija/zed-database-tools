@@ -16,6 +16,9 @@ pub struct Classification {
     pub verb: String,
     /// Why a read-only session must refuse the statement.
     pub read_only_violation: Option<String>,
+    /// Set when the statement would change or remove every row of a table, so
+    /// a person should confirm it. What a procedure or block does is not seen.
+    pub every_row: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +101,57 @@ pub fn classify(statement: &str, dialect: Dialect) -> Classification {
         kind,
         verb: first.to_ascii_uppercase(),
         read_only_violation: violation(&tokens, dialect),
+        every_row: every_row(&tokens),
     }
+}
+
+fn every_row(tokens: &[Token]) -> Option<&'static str> {
+    let words = words_of(tokens);
+    let first = words.first().copied().unwrap_or_default();
+    if first == "truncate" {
+        return Some("TRUNCATE removes every row");
+    }
+    // `EXPLAIN ANALYZE` runs the statement it explains.
+    let mut explained = first == "explain"
+        && words
+            .iter()
+            .any(|word| matches!(*word, "analyze" | "analyse"));
+    tokens.iter().enumerate().find_map(|(at, token)| {
+        let Token::Word(word) = token else {
+            return None;
+        };
+        let reason = match word.as_str() {
+            "update" => "this UPDATE has no WHERE, so it changes every row",
+            "delete" => "this DELETE has no WHERE, so it removes every row",
+            _ => return None,
+        };
+        // Elsewhere these words belong to `FOR UPDATE`, `ON DELETE` and such.
+        let starts_a_statement = match at.checked_sub(1).map(|before| &tokens[before]) {
+            None | Some(Token::Punctuation(b'(')) => true,
+            // After the last query of a `WITH`.
+            Some(Token::Punctuation(b')')) if first == "with" => true,
+            _ => std::mem::take(&mut explained),
+        };
+        (starts_a_statement && !has_where(&tokens[at + 1..])).then_some(reason)
+    })
+}
+
+/// Whether the statement these tokens continue has a `WHERE` of its own, and
+/// not only one in a subquery.
+fn has_where(rest: &[Token]) -> bool {
+    let mut depth = 0_usize;
+    for token in rest {
+        match token {
+            Token::Punctuation(b'(') => depth += 1,
+            Token::Punctuation(b')') => match depth.checked_sub(1) {
+                Some(shallower) => depth = shallower,
+                None => return false,
+            },
+            Token::Word(word) if depth == 0 && word == "where" => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn violation(tokens: &[Token], dialect: Dialect) -> Option<String> {
@@ -286,6 +339,47 @@ mod oracle;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statements_touching_every_row_are_noticed() {
+        let every_row = |statement| classify(statement, Dialect::Postgres).every_row;
+        for statement in [
+            "delete from t",
+            "  /* where */ DELETE FROM t -- where id = 1",
+            "update t set a = 1",
+            "update t set a = (select b from u where u.id = t.id)",
+            "update t set note = 'where'",
+            "delete from t returning *",
+            "with gone as (delete from t returning *) select * from gone where id = 1",
+            "with a as (select 1 where true) delete from t",
+            "with a as (select 1) update t set b = 2",
+            "explain analyze delete from t",
+            "explain (analyze, buffers) update t set a = 1",
+            "truncate t",
+            "TRUNCATE TABLE t",
+        ] {
+            assert!(every_row(statement).is_some(), "{statement}");
+        }
+        for statement in [
+            "delete from t where id = 1",
+            "update t set a = 1 where id in (select id from u)",
+            "with gone as (delete from t where old returning *) select * from gone",
+            "with a as (select 1) delete from t where id = 1",
+            "explain delete from t",
+            "explain analyze delete from t where id = 1",
+            "select * from t for update",
+            "insert into t values (1) on conflict (id) do update set a = 2",
+            "insert into t values (1) on duplicate key update a = 2",
+            "create table c (p int references t on delete cascade on update cascade)",
+            "create trigger g before update or delete on t execute function f()",
+            "grant select, update, delete on t to bob",
+            "merge into t using u on t.id = u.id when matched then delete",
+            "select 'delete from t'",
+            "drop table t",
+        ] {
+            assert_eq!(every_row(statement), None, "{statement}");
+        }
+    }
 
     fn violation_of(statement: &str) -> Option<String> {
         classify(statement, Dialect::Postgres).read_only_violation

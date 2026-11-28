@@ -63,6 +63,9 @@ after the database starts can take ten seconds or more; the test database then t
 **Not there yet:** the `DBA_` views; source text and definitions of views and code; arguments of packaged
 procedures; completing package members, or columns through a synonym; Oracle's own objects, such as `DUAL`.
 
+Writing to a source that is read-only by default, and the confirmation for changing every row, work
+[as for PostgreSQL](postgresql.md#writing-where-read-only-is-the-default). PL/SQL blocks are not examined.
+
 ## Read-only mode
 **Oracle protects less than PostgreSQL or MySQL.** See [ADR-005](adr/005-oracle-read-only.md).
 

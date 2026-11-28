@@ -1053,3 +1053,104 @@ fn tls_modes() {
         assert_has(&ran, "certificate");
     }
 }
+
+#[test]
+fn a_read_only_run_does_not_hide_an_open_transaction() {
+    let Some(db) = Database::new("t_hidden_tx") else {
+        return;
+    };
+    db.write("create table t_hidden_tx.t (id int)");
+    db.write("begin");
+    db.write("insert into t_hidden_tx.t values (1)");
+    let count = "select count(*) as kept from t_hidden_tx.t";
+    // No terminal and no flag: read-only, as ▶ is on a production source.
+    let ran = db.read(count);
+    assert!(!ran.ok);
+    assert!(
+        ran.out.contains("open read-write transaction"),
+        "{}",
+        ran.out
+    );
+    // Another file is not affected, and sees nothing uncommitted.
+    let elsewhere = db.run_in(&db.other_file(), count, &[]);
+    assert!(elsewhere.ok, "{}", elsewhere.out);
+    db.write("rollback");
+    assert!(db.read(count).ok);
+}
+
+#[test]
+fn changing_every_row_takes_a_confirmation_of_that_very_statement() {
+    use zed_db_proto::{
+        AccessMode, ClientKind, Dialect, ExecuteRequest, Outcome, Request, Response,
+    };
+    let Some(db) = Database::new("t_confirm") else {
+        return;
+    };
+    db.write("create table t_confirm.t (id int)");
+    db.write("insert into t_confirm.t values (1), (2)");
+
+    // Without a terminal there is nobody to ask, even with the flag.
+    let ran = db.run_in(&db.file, "delete from t_confirm.t", &["--read-write"]);
+    assert!(!ran.ok);
+    assert!(
+        ran.out.contains("has no WHERE") && ran.out.contains("confirmed in a terminal"),
+        "{}",
+        ran.out
+    );
+
+    // What the daemon itself enforces, whatever the client.
+    let settings = zed_db_client_core::settings::Settings::load(
+        Some(&db.sandbox.root.join("settings.json")),
+        None,
+    )
+    .unwrap();
+    let connection = settings.sources["pg"]
+        .0
+        .connection("pg", Some(zed_db_proto::Secret::new(PASSWORD)));
+    let send = |sql: &str, confirmed: Option<&str>| {
+        let request = Request::Execute(Box::new(ExecuteRequest {
+            path: db.file.display().to_string(),
+            row: 1,
+            column: 1,
+            selection: Some(sql.into()),
+            dialect: Dialect::Postgres,
+            connection: connection.clone(),
+            mode: AccessMode::ReadWrite,
+            max_rows: 5,
+            confirmed: confirmed.map(str::to_owned),
+        }));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let mut daemon =
+                    zed_db_client_core::Client::connect(&db.sandbox.paths(), ClientKind::Cli)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                daemon.request(request).await.unwrap()
+            })
+    };
+    let delete = "delete from t_confirm.t";
+    // A confirmation of other text is no confirmation.
+    for confirmed in [None, Some("delete from t_confirm.other")] {
+        match send(delete, confirmed) {
+            Response::Confirm { statement, reason } => {
+                assert_eq!(statement, delete);
+                assert!(reason.contains("no WHERE"), "{reason}");
+            }
+            other => panic!("it did not ask: {other:?}"),
+        }
+    }
+    assert!(
+        db.read("select 1 / (count(*) - 1) from t_confirm.t").ok,
+        "rows were lost"
+    );
+    match send(delete, Some(delete)) {
+        Response::Executed(execution) => {
+            assert!(matches!(execution.outcome, Outcome::Rows(r) if r.affected == Some(2)));
+        }
+        other => panic!("it did not run: {other:?}"),
+    }
+}

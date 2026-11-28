@@ -10,6 +10,15 @@
     "reveal": "always"
   },
   {
+    "label": "Database: run statement (allow writing)",
+    "command": "zed-db",
+    "args": ["run", "--read-write"],
+    "save": "current",
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false,
+    "reveal": "always"
+  },
+  {
     "label": "Database: open results grid",
     "command": "zed-db",
     "args": ["ui"],

@@ -94,12 +94,24 @@ under the same source name. Reading `~/.pgpass` is not supported yet.
 A run is read-only when any of these applies: `read_only: true`, `--read-only`, `mode=ro` in the header,
 the source's default, or no terminal (scripts and agents).
 
-To write where read-only is the **default**, run in a terminal and type the source name when asked:
+### Writing where read-only is the default
+▶ always uses the source's default. To write to such a source, put the cursor on the statement, or select it, then
+use `task: spawn` → **Database: run statement (allow writing)**, and type the source name when asked. From a shell:
 ```bash
 zed-db run --file query.pgsql --row 3 --language PostgreSQL --read-write
 ```
-A file header can make a run read-only but can never allow writing. ▶ cannot pass `--read-write`,
-and each mode has its own session, so a read-write transaction on such a source must be run entirely this way.
+Nothing in a file can allow writing: a header can only make a run read-only. A `read_only: true` source stays
+read-only.
+
+**Transactions** keep their own read-write session, so run every statement of one with that task, `BEGIN` to
+`COMMIT`; each asks again. While it is open, a read-only run of the same file (▶) is **refused** rather than shown a
+different session that cannot see your changes.
+
+### Changing every row
+A read-write run of `UPDATE` or `DELETE` without a `WHERE` of its own, or of `TRUNCATE`, shows the statement and asks
+you to type the source name, on every source. Without a terminal it does not run. This is a guard against slips, not
+a safeguard: it cannot see what a procedure or block does, does not judge a `WHERE` such as `1 = 1`, and does not
+cover `DROP`.
 
 How it is enforced, and what it does not cover: [ADR-003](adr/003-read-only-enforcement.md).
 For a guarantee, connect with a database user that has only the rights you want used.

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -107,6 +107,9 @@ pub struct ExecuteRequest {
     pub mode: AccessMode,
     /// Rows beyond this are counted but not returned.
     pub max_rows: u32,
+    /// The statement a person has confirmed, as [`Response::Confirm`] gave it.
+    /// It runs only if the text to run is still exactly this.
+    pub confirmed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +117,11 @@ pub enum Response {
     Pong,
     /// The statement reached the database. It may still have failed there.
     Executed(Box<Execution>),
+    /// Nothing ran: a person must confirm this statement first.
+    Confirm {
+        statement: String,
+        reason: String,
+    },
     Sessions(Vec<SessionInfo>),
     Catalog(CatalogReply),
     Results(Vec<ResultInfo>),
@@ -141,6 +149,8 @@ pub enum ErrorCode {
     Connect,
     /// The session is still running another statement.
     Busy,
+    /// The file has an open read-write transaction, and this run is read-only.
+    TransactionOpen,
     /// The connection dropped; any open transaction is gone.
     ConnectionLost,
 }
@@ -247,6 +257,7 @@ mod tests {
                     },
                     mode: AccessMode::ReadOnly,
                     max_rows: 10,
+                    confirmed: None,
                 })),
             },
             Envelope::Response {

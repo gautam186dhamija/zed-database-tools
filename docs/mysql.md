@@ -32,6 +32,9 @@ current database.
 `verify-full` fail, and `prefer` connects **unencrypted**, saying so above each result. Use an `ssh` tunnel with
 `"tls": "disable"` where the network is not trusted. MySQL 5.7 has had no updates since 2023.
 
+Writing to a source that is read-only by default, and the confirmation for changing every row, work
+[as for PostgreSQL](postgresql.md#writing-where-read-only-is-the-default).
+
 ## Read-only mode
 Two layers, as in [ADR-003](adr/003-read-only-enforcement.md):
 1. **The guard** refuses anything it does not recognise as reading, including `/*! … */` text the server would run,

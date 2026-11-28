@@ -134,21 +134,42 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         connection: source.connection(&name, None),
         mode: access.mode,
         max_rows: settings.max_rows.unwrap_or(DEFAULT_MAX_ROWS),
+        confirmed: None,
     };
 
     let executable = std::env::current_exe()?;
     let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
-    let reply = request_with_password(&mut daemon, &name, source, interactive, |password| {
-        let mut request = request.clone();
-        request.connection.password = password;
-        Request::Execute(Box::new(request))
-    })
-    .await;
-    let execution = match reply {
-        Ok(Response::Executed(execution)) => execution,
-        Ok(other) => anyhow::bail!("unexpected reply: {other:?}"),
-        // Server text can reach these messages.
-        Err(error) => anyhow::bail!("{}", render::block(&format!("{error:#}"))),
+    let mut confirmed = None;
+    let execution = loop {
+        let reply = request_with_password(&mut daemon, &name, source, interactive, |password| {
+            let mut request = request.clone();
+            request.connection.password = password;
+            request.confirmed.clone_from(&confirmed);
+            Request::Execute(Box::new(request))
+        })
+        .await;
+        match reply {
+            Ok(Response::Executed(execution)) => break execution,
+            Ok(Response::Confirm { statement, reason }) => {
+                anyhow::ensure!(
+                    confirmed.is_none(),
+                    "the statement changed while you were confirming it; nothing was run"
+                );
+                anyhow::ensure!(
+                    interactive,
+                    "{reason}. That must be confirmed in a terminal; nothing was run"
+                );
+                let typed = ask(&format!(
+                    "{}\n\nOn {name:?}: {reason}.\nType the data source name to run it: ",
+                    render::block(&statement)
+                ))?;
+                anyhow::ensure!(typed == name, "not confirmed; nothing was run");
+                confirmed = Some(statement);
+            }
+            Ok(other) => anyhow::bail!("unexpected reply: {other:?}"),
+            // Server text can reach these messages.
+            Err(error) => anyhow::bail!("{}", render::block(&format!("{error:#}"))),
+        }
     };
 
     let mode = match access.mode {

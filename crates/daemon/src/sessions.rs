@@ -87,6 +87,16 @@ impl Sessions {
             .collect()
     }
 
+    /// Whether this file has uncommitted work in a read-write session on this
+    /// database.
+    pub fn has_open_write(&self, connection: &ConnectionSpec, path: &str) -> bool {
+        let wanted = Key::new(connection.clone(), AccessMode::ReadWrite, path.to_owned());
+        lock(&self.slots).iter().any(|slot| {
+            slot.key == wanted
+                && lock(&slot.transaction).is_some_and(|state| state != TxState::Idle)
+        })
+    }
+
     /// Whether stopping now would roll something back.
     pub fn has_open_transaction(&self) -> bool {
         self.list()

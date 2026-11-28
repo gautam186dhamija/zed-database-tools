@@ -138,3 +138,17 @@ After Feature 10, run these two with ▶, read-write:
 | 11.2 | In `demo.pls`, type `select * from books b join ` | The join to `AUTHORS` with its `ON` is offered first | |
 | 11.3 | `zed-db ui`, then `b`, `r` on the Oracle source, and expand it | `ZDB` with tables, columns and keys | |
 | 11.4 | On a table press `Enter` | Its rows open in the grid | |
+
+## Feature 12 — Writing safely (the confirmations pull request)
+Reinstall the extension in Zed so it has the new task, and run `zed-db daemon stop`. In
+`playground/.zed/settings.json`, add `"color": "prod"` to the `playground` source while you test, and remove it
+afterwards. In `demo.pgsql`, add a line `CREATE TABLE notes (id int);` and run it with the new task.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 12.1 | ▶ `INSERT INTO notes VALUES (1);` | Refused: blocked in a read-only session | |
+| 12.2 | `task: spawn` → **Database: run statement (allow writing)** on it, then type `playground` | It runs | |
+| 12.3 | The same on `DELETE FROM notes;` | After the first prompt, the statement is shown and a second prompt says it removes every row | |
+| 12.4 | Answer the second prompt with anything else | `not confirmed; nothing was run` | |
+| 12.5 | With the write task run `BEGIN;`, then ▶ a `SELECT` in the same file | Refused: the file has an open read-write transaction | |
+| 12.6 | With the write task run `ROLLBACK;`, then ▶ the `SELECT` | It runs | |

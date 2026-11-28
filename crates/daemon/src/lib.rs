@@ -284,9 +284,7 @@ async fn handle(
             .refresh(&connection)
             .await
             .map(|relations| Response::CatalogRefreshed { relations }),
-        Request::Execute(request) => execute(*request, client, state, canceller)
-            .await
-            .map(|execution| Response::Executed(Box::new(execution))),
+        Request::Execute(request) => execute(*request, client, state, canceller).await,
     }
 }
 
@@ -296,7 +294,7 @@ async fn execute(
     client: ClientKind,
     state: &State,
     canceller: &std::sync::Mutex<Option<Canceller>>,
-) -> Result<Execution, RpcError> {
+) -> Result<Response, RpcError> {
     // The guard and the splitter must read the text as the server will.
     if request.dialect != request.connection.driver {
         return Err(RpcError::new(
@@ -328,6 +326,31 @@ async fn execute(
             ErrorCode::ReadOnly,
             format!("blocked in a read-only session: {reason}"),
         ));
+    }
+
+    // A read-only run has its own session, which would not see the transaction:
+    // better to say so than to look as if its work were gone.
+    if mode == AccessMode::ReadOnly
+        && state
+            .sessions
+            .has_open_write(&request.connection, &request.path)
+    {
+        return Err(RpcError::new(
+            ErrorCode::TransactionOpen,
+            "this file has an open read-write transaction, and this run is read-only. Finish \
+             it first: run COMMIT or ROLLBACK with \"Database: run statement (allow writing)\"",
+        ));
+    }
+    // Checked before connecting, so nothing has happened when a person is asked.
+    if mode == AccessMode::ReadWrite
+        && let Some(reason) = classification.every_row
+        && request.confirmed.as_deref() != Some(statement.as_str())
+    {
+        tracing::info!(exec_id, "waiting for confirmation");
+        return Ok(Response::Confirm {
+            statement,
+            reason: reason.to_owned(),
+        });
     }
 
     let started = Instant::now();
@@ -396,7 +419,7 @@ async fn execute(
         };
         state.results.add(info, held);
     }
-    Ok(Execution {
+    Ok(Response::Executed(Box::new(Execution {
         exec_id,
         statement,
         server: executed.server,
@@ -404,7 +427,7 @@ async fn execute(
         notices: executed.notices,
         transaction: executed.transaction,
         elapsed_ms,
-    })
+    })))
 }
 
 async fn resolve_statement(execute: &ExecuteRequest) -> Result<String, RpcError> {

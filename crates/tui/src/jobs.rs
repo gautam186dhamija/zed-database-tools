@@ -78,6 +78,7 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             mode: AccessMode::ReadOnly,
             // The grid reads rows itself.
             max_rows: 1,
+            confirmed: None,
         })),
     }
 }

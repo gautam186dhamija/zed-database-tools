@@ -136,7 +136,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 ### Epic E6 · Execution (M3)
 - [~] **E6-01 · Execution pipeline** (resolve source, mirror text, split, safety, params, session-per-file) · 4d · E4-04, E1-06 — AC: C03, C15, C18, C20.
   **Status:** PostgreSQL: resolves the source, splits, applies safety rules, one session per file. **Missing:** parameters, other databases.
-- [ ] **E6-02 · Prompts** (confirm, params, password) routed to the CLI or TUI · 2d · E6-01 — AC: C10, C19.
+- [~] **E6-02 · Prompts** (confirm, params, password) routed to the CLI or TUI · 2d · E6-01 — AC: C10, C19.
+  **Status:** In the terminal: passwords, the write confirmation, and a confirmation for `UPDATE`/`DELETE` without `WHERE` and `TRUNCATE`, enforced by the daemon against the exact statement. **Missing:** parameter prompts (C10), prompts in the TUI.
 - [~] **E6-03 · Result sets, windows, FetchMore/GetRows, LRU, caps** · 3d · E6-01 — AC: E01. 1M rows with steady memory < 150 MB.
   **Status:** The daemon holds the last 10 result sets (100k rows or 64 MB each, 128 MB together) and serves pages. **Missing:** fetching more from the server (needs portals, E2-02), the 1M-row memory measurement.
 - [~] **E6-04 · Transactions: modes, commit/rollback, tx-state events, Oracle DDL warning** · 2d · E6-01 — AC: C07, C08, A23.
@@ -150,7 +151,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** Gutter ▶ ships inside the extension for all three languages. **Missing:** `zed-db setup`.
 - [ ] **E6-10 · LSP: run/explain/cancel/commit/rollback commands + inlay hints + error diagnostics** · 3d · E6-01, E5-01 — AC: C06, C12, A18 (header badge).
 - [ ] **E6-11 · Consoles (`zed-db console`, persisted files)** · 1d · E5-02 — AC: C01, I01.
-- [ ] **E6-12 · Confirmed writes from ▶ on read-only-by-default sources** (design first: how to choose it in Zed, and how a transaction keeps its mode across clicks) · 1d · E6-02 — AC: needs typed confirmation. A file's contents alone can never allow it. `read_only: true` sources stay locked.
+- [~] **E6-12 · Confirmed writes from ▶ on read-only-by-default sources** (design first: how to choose it in Zed, and how a transaction keeps its mode across clicks) · 1d · E6-02 — AC: needs typed confirmation. A file's contents alone can never allow it. `read_only: true` sources stay locked.
+  **Status:** Chosen with a separate Zed task, **Database: run statement (allow writing)**; each run needs the typed source name; a read-only run is refused while the file has an open read-write transaction. The prompts were tried in a terminal. **Pending:** trying the task inside Zed.
 
 ### Epic E7 · TUI (M3–M4)
 - [~] **E7-01 · TUI shell** (tabs, header, status line, palette `ctrl-p`, overlays, theme-safe colours lint) · 3d · E1-03
