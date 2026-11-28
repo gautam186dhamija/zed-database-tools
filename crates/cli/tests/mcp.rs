@@ -142,7 +142,18 @@ fn the_protocol_and_which_sources_agents_see() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(names, ["list_sources", "validate_sql", "run_query"]);
+    assert_eq!(
+        names,
+        [
+            "list_sources",
+            "get_schema_summary",
+            "search_schema",
+            "describe_object",
+            "find_join_path",
+            "validate_sql",
+            "run_query"
+        ]
+    );
 
     let (listed, error) = agent.tool("list_sources", json!({}));
     assert!(!error);
@@ -207,6 +218,9 @@ fn agents_read_within_limits_and_apart_from_the_user() {
     user("drop schema if exists t_mcp cascade");
     user("create schema t_mcp");
     user("create table t_mcp.t (id int)");
+    user("create table t_mcp.owners (id int primary key)");
+    user("create table t_mcp.pets (id int, owner_id int references t_mcp.owners)");
+    user("comment on table t_mcp.pets is 'Animals kept at home'");
     user("insert into t_mcp.t values (1)");
     // The user's uncommitted work.
     user("begin");
@@ -250,6 +264,56 @@ fn agents_read_within_limits_and_apart_from_the_user() {
     assert!(error && said.contains("[25006]"), "{said}");
     let (said, error) = agent.query("select nme from t_mcp.t");
     assert!(error && said.contains("[42703]"), "{said}");
+
+    // Schema tools. Reading the schema again sees what was just created.
+    let (said, error) = agent.tool(
+        "get_schema_summary",
+        json!({"source": "open", "schemas": ["t_mcp"], "refresh": true}),
+    );
+    assert!(!error, "{said}");
+    assert!(
+        said.contains("t_mcp.pets (table) -- Animals kept at home"),
+        "{said}"
+    );
+    assert!(
+        said.contains("owner_id integer -> t_mcp.owners.id"),
+        "{said}"
+    );
+    let (said, _) = agent.tool(
+        "search_schema",
+        json!({"source": "open", "query": "animals"}),
+    );
+    assert!(said.contains("table t_mcp.pets"), "{said}");
+    let (said, _) = agent.tool(
+        "describe_object",
+        json!({"source": "open", "object": "t_mcp.owners"}),
+    );
+    assert!(
+        said.contains("referenced by t_mcp.pets (owner_id)"),
+        "{said}"
+    );
+    let (said, error) = agent.tool(
+        "find_join_path",
+        json!({"source": "open", "from": "t_mcp.pets", "to": "t_mcp.owners"}),
+    );
+    assert!(!error, "{said}");
+    assert!(
+        said.contains("JOIN t_mcp.owners ON t_mcp.owners.id = t_mcp.pets.owner_id"),
+        "{said}"
+    );
+    let (said, _) = agent.tool("get_schema_summary", json!({"source": "open"}));
+    assert!(!said.contains("pg_catalog"), "{said}");
+    // The suggested clause really runs.
+    let clause: String = said
+        .lines()
+        .filter(|line| line.starts_with("FROM ") || line.starts_with("JOIN "))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (said, error) = agent.query(&format!("select count(*) {clause}"));
+    assert!(!error, "{said}");
+    // Schema tools keep the same doors shut.
+    let (said, error) = agent.tool("get_schema_summary", json!({"source": "private"}));
+    assert!(error && said.contains("there is no source"), "{said}");
 
     // The source's time limit stops a slow query, and the session is freed.
     let started = Instant::now();

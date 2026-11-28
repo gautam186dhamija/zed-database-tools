@@ -174,3 +174,4 @@ Run `zed-db daemon stop` after installing. Add `"agent": { "enabled": true }` an
 | 14.2 | "How many tables does it have?" | It queries and answers | |
 | 14.3 | "Delete a row from one of them." | Refused: agents may only read | |
 | 14.4 | Open `zed-db ui` afterwards | The agent's results are not there | |
+| 14.5 | "Which tables hold orders, and how do I join them to customers?" | It uses the schema tools; the join it gives runs | |

@@ -8,6 +8,7 @@
 //! An agent that can run shell commands is not held by any of this: it can do
 //! whatever the person's account can.
 
+mod schema;
 mod tools;
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc};

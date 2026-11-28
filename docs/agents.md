@@ -1,8 +1,8 @@
 # Using zed-db from AI agents (MCP)
 
-`zed-db mcp` lets an agent list your databases and run **read-only** queries.
+`zed-db mcp` lets an agent list your databases, look up their structure and run **read-only** queries.
 
-**Not yet:** schema tools (describing and searching tables), `explain`, data masking, writes through your approval,
+**Not yet:** `explain`, data masking, writes through your approval,
 an audit log, and setup from inside the Zed extension. **Not yet tried** with Zed's agent, Claude Code or any other
 real client: it is tested with a test client that speaks the protocol.
 
@@ -42,11 +42,19 @@ claude mcp add database-tools -- zed-db mcp
 | Tool | What it does |
 |---|---|
 | `list_sources` | The sources opened to agents, and whether each can be used |
+| `get_schema_summary` | Tables and views with columns, keys and comments, within `budget_tokens` (default 4000). `focus` puts the likeliest tables first; `schemas` and `tables` narrow it |
+| `search_schema` | Names and comments holding every word given |
+| `describe_object` | One table or view with indexes, constraints, triggers and the tables referring to it; or a function |
+| `find_join_path` | The shortest chain of foreign keys between two tables, as `JOIN` clauses |
 | `validate_sql` | Whether `run_query` would accept a statement. Does not connect, so it does not check names or syntax |
 | `run_query` | Runs one read-only statement; returns up to `max_rows` rows as a table, long values cut |
 
+The schema is read once and cached, shared with completion and the explorer. An agent passes `"refresh": true` to
+read it again. It includes everything the database account can see, so **names and comments** go to the language
+model too, even of tables the agent never queries.
+
 ## What protects your data
-1. Only sources you opened are named.
+1. Only sources you opened are named. There is no way yet to open only some of a source's schemas or tables.
 2. One statement per call. The [read-only guard](adr/003-read-only-enforcement.md) refuses writes, transactions,
    session settings and `COPY`.
 3. Each query runs in the database's read-only mode, in a session of the agent's own: it cannot see or end your

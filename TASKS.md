@@ -196,7 +196,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E8-01 · MCP server skeleton (`rmcp`), client identity → `ClientKind::Agent{name}`** · 1d · E1-03
   **Status:** `zed-db mcp`: initialize, tools, ping and cancellation. Written directly rather than with `rmcp`; the client's name names its sessions, and the daemon sees `ClientKind::Mcp`, not the name. Tested with a test client only ([guide](docs/agents.md)). **Missing:** trying real clients.
 - [ ] **E8-02 · MCP distribution (decide first, see ADR-002 V7: registry vs `context_servers` settings) + `zed-db agent setup` (snippets for external agents + AGENTS.md section)** · 1d · E8-01 — AC: L01.
-- [ ] **E8-03 · Schema tools:** `list_sources`, `get_schema_summary` (token budget + focus ranking), `search_schema`, `describe_object`, `find_join_path` · 4d · E3-04 — AC: L02. A summary of 5k tables fits within `budget_tokens` ±10%.
+- [~] **E8-03 · Schema tools:** `list_sources`, `get_schema_summary` (token budget + focus ranking), `search_schema`, `describe_object`, `find_join_path` · 4d · E3-04 — AC: L02. A summary of 5k tables fits within `budget_tokens` ±10%.
+  **Status:** All five tools; a 5,000-table summary fills 90–100% of its budget (measured as four characters per token, not with a tokenizer). Tried on PostgreSQL only. **Missing:** DDL in `describe_object`, searching all sources at once.
 - [~] **E8-04 · Agent sessions + `run_query`/`explain`/`validate_sql` with limits and actionable errors** · 3d · E10-03, E6-01 — AC: L03, L04.
   **Status:** `run_query` and `validate_sql`: opt-in per source, read-only, one statement, row and time limits, separate sessions, cancellation. **Missing:** `explain`, resolving names in `validate_sql`, hints in errors, row estimates.
 - [ ] **E8-05 · Policy engine:** access levels, allow/deny, cost guard via EXPLAIN, rate budgets · 3d · E8-04 — AC: L05. Prod can never be `read-write` for agents.
