@@ -8,20 +8,31 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Phase 0 — Spike & skeleton (≈2 weeks)
 
-- [ ] **P0-01 · Verify extension capabilities V1–V10** · 4d · —
+- [~] **P0-01 · Verify extension capabilities V1–V10** · 4d · —
   AC: each item in plan §2 has a recorded yes/no, a screenshot or log, and the Zed version tested. ADR-001 is written. Fallbacks have been chosen.
-- [ ] **P0-02 · Repo + workspace scaffolding** · 1d · —
+  **Status:** Checked in Zed 1.25.2 source: [ADR-002](docs/adr/002-extension-capabilities.md) (ADR-001 covers the TUI). **Pending:** runtime checks in [the checklist](docs/phase-0-checklist.md).
+- [~] **P0-02 · Repo + workspace scaffolding** · 1d · —
   AC: Cargo workspace with all crates from LLD §1. `cargo build`, clippy and fmt pass in CI. Licence chosen (Apache-2.0/MIT).
-- [ ] **P0-03 · WASM extension skeleton** · 1d · P0-02
+  **Status:** Workspace builds; fmt, clippy and tests pass on Linux. Licensed Apache-2.0. **Pending:** CI has never run (no GitHub repo).
+- [~] **P0-03 · WASM extension skeleton** · 1d · P0-02
   AC: `extension.toml`, three languages with highlighting via `tree-sitter-sql`. Loads in Zed via *Install Dev Extension*.
-- [ ] **P0-04 · Binary download & launch** · 2d · P0-03
+  **Status:** Builds to wasm; queries compile against the grammar. **Pending:** Install Dev Extension in Zed.
+- [~] **P0-04 · Binary download & launch** · 2d · P0-03
   AC: `language_server_command` resolves override → PATH → cached → GitHub release. Install status is shown in Zed. Works on macOS, Linux and Windows.
-- [ ] **P0-05 · Release pipeline** · 2d · P0-02
+  **Status:** Resolution order and download code written. **Blocked:** downloading needs a public repository with a published release. macOS/Windows untested.
+- [~] **P0-05 · Release pipeline** · 2d · P0-02
   AC: tagging builds `zed-db` for 5 targets (cross/cargo-zigbuild for Linux, native runners for macOS/Windows), uploads tar.gz/zip plus a SHA256 manifest.
-- [ ] **P0-06 · Hello-world LSP + daemon** · 2d · P0-04
+  **Status:** Workflow written. **Pending:** never run; it runs when a `v*` tag is pushed.
+- [x] **P0-06 · Hello-world LSP + daemon** · 2d · P0-04
   AC: `zed-db lsp` autostarts the daemon. The completion list contains `SELECT`. The daemon answers `Hello` with protocol check and token auth.
-- [ ] **P0-07 · Runnable ▶ → task → daemon round trip** · 1d · P0-06, P0-01(V2)
+  **Status:** Verified on Linux by `crates/cli/tests/e2e.rs`.
+- [~] **P0-07 · Runnable ▶ → task → daemon round trip** · 1d · P0-06, P0-01(V2)
   AC: clicking ▶ on a statement runs `zed-db run` and the daemon logs the exact statement text.
+  **Status:** Task → daemon → log verified by tests with simulated Zed variables. **Pending:** clicking ▶ in Zed.
+
+### Found during Phase 0 (do early in Phase 1)
+- [ ] **P1-00a · Decide how `zed-db` gets onto `PATH` for ▶ tasks** (ADR-002 finding 3)
+- [ ] **P1-00b · Ask Zed registry maintainers whether this extension is acceptable** (ADR-002 finding 4)
 
 ## Phase 1 — PostgreSQL, MySQL, Oracle
 
@@ -113,7 +124,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ### Epic E8 · Agent-native (M5; see docs/06)
 - [ ] **E8-01 · MCP server skeleton (`rmcp`), client identity → `ClientKind::Agent{name}`** · 1d · E1-03
-- [ ] **E8-02 · `context_server_command` + `zed-db agent setup` (snippets for external agents + AGENTS.md section)** · 1d · E8-01 — AC: L01.
+- [ ] **E8-02 · MCP distribution (decide first, see ADR-002 V7: registry vs `context_servers` settings) + `zed-db agent setup` (snippets for external agents + AGENTS.md section)** · 1d · E8-01 — AC: L01.
 - [ ] **E8-03 · Schema tools:** `list_sources`, `get_schema_summary` (token budget + focus ranking), `search_schema`, `describe_object`, `find_join_path` · 4d · E3-04 — AC: L02. A summary of 5k tables fits within `budget_tokens` ±10%.
 - [ ] **E8-04 · Agent sessions + `run_query`/`explain`/`validate_sql` with limits and actionable errors** · 3d · E10-03, E6-01 — AC: L03, L04.
 - [ ] **E8-05 · Policy engine:** access levels, allow/deny, cost guard via EXPLAIN, rate budgets · 3d · E8-04 — AC: L05. Prod can never be `read-write` for agents.

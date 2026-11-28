@@ -1,0 +1,12 @@
+[
+  {
+    "label": "Database: run statement",
+    "command": "zed-db",
+    "args": ["run"],
+    "tags": ["database-tools-statement"],
+    "save": "current",
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false,
+    "reveal": "always"
+  }
+]

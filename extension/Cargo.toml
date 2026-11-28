@@ -1,0 +1,16 @@
+[package]
+name = "database-tools-extension"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# 0.7.0 is the newest API that stable Zed accepts (0.8.0 is Dev/Nightly only).
+zed_extension_api = "=0.7.0"
+
+# Standalone: Zed builds this directory on its own.
+[workspace]
