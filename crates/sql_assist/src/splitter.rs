@@ -4,6 +4,9 @@ use zed_db_proto::Dialect;
 
 /// Returns the byte range of each statement, without its terminating `;`.
 ///
+/// Oracle's PL/SQL units hold many `;`. As in SQL*Plus, such a unit keeps them
+/// and ends at a line holding only `/`.
+///
 /// A range starts at the statement's first token (leading whitespace and
 /// comments are excluded) and ends after its last token.
 pub fn split(text: &str, dialect: Dialect) -> Vec<Range<usize>> {
@@ -12,6 +15,7 @@ pub fn split(text: &str, dialect: Dialect) -> Vec<Range<usize>> {
     let mut start: Option<usize> = None;
     let mut end = 0;
     let mut i = 0;
+    let mut plsql = false;
 
     while i < bytes.len() {
         let byte = bytes[i];
@@ -19,13 +23,23 @@ pub fn split(text: &str, dialect: Dialect) -> Vec<Range<usize>> {
             i += 1;
         } else if let Some(after) = skip_comment(bytes, i, dialect) {
             i = after;
-        } else if byte == b';' {
+        } else if dialect == Dialect::Oracle && byte == b'/' && alone_on_line(bytes, i) {
+            if let Some(from) = start.take() {
+                statements.push(from..end);
+            }
+            plsql = false;
+            i += 1;
+        } else if byte == b';' && !plsql {
             if let Some(from) = start.take() {
                 statements.push(from..end);
             }
             i += 1;
         } else {
-            start.get_or_insert(i);
+            if start.is_none() {
+                start = Some(i);
+                plsql = dialect == Dialect::Oracle && starts_plsql(bytes, i);
+            }
+            // Inside a unit, `;` is just another token.
             i = skip_token(bytes, i, dialect);
             end = i;
         }
@@ -34,6 +48,46 @@ pub fn split(text: &str, dialect: Dialect) -> Vec<Range<usize>> {
         statements.push(from..end);
     }
     statements
+}
+
+fn alone_on_line(bytes: &[u8], at: usize) -> bool {
+    let blank = |b: &u8| matches!(b, b' ' | b'\t' | b'\r');
+    let before = bytes[..at].iter().rev().find(|b| !blank(b));
+    let after = bytes[at + 1..].iter().find(|b| !blank(b));
+    before.is_none_or(|b| *b == b'\n') && after.is_none_or(|b| *b == b'\n')
+}
+
+/// Whether the statement starting at `at` is a block, or creates stored code.
+fn starts_plsql(bytes: &[u8], mut at: usize) -> bool {
+    let mut words = Vec::new();
+    // `CREATE OR REPLACE NONEDITIONABLE PACKAGE` is the longest start.
+    while at < bytes.len() && words.len() < 5 {
+        if bytes[at].is_ascii_whitespace() {
+            at += 1;
+        } else if let Some(after) = skip_comment(bytes, at, Dialect::Oracle) {
+            at = after;
+        } else if is_word(bytes[at]) {
+            let end = skip_word(bytes, at);
+            words.push(bytes[at..end].to_ascii_lowercase());
+            at = end;
+        } else {
+            break;
+        }
+    }
+    let mut words = words.iter().map(Vec::as_slice);
+    match words.next() {
+        Some(b"begin" | b"declare") => true,
+        Some(b"create") => matches!(
+            words.find(|word| {
+                !matches!(
+                    *word,
+                    b"or" | b"replace" | b"editionable" | b"noneditionable"
+                )
+            }),
+            Some(b"procedure" | b"function" | b"package" | b"trigger" | b"type")
+        ),
+        _ => false,
+    }
 }
 
 /// Finds the statement for a cursor at 1-based `row` and byte `column`.
@@ -243,6 +297,33 @@ mod tests {
         assert_eq!(
             statements(r"select E'a\';b'; select 'c\'; select 3", Dialect::Postgres),
             [r"select E'a\';b'", r"select 'c\'", "select 3"]
+        );
+    }
+
+    #[test]
+    fn oracle_units_end_at_a_slash() {
+        let block = "declare\n  n number;\nbegin\n  n := 4\n  / 2;\nend;";
+        let procedure = "create or replace procedure p is begin null; end;";
+        let text = format!(
+            "select 1 from dual;\n{block}\n/\n{procedure}\n  /  \nselect 2 / 1 from dual\n/\n\
+             create table t (a int); create type_x; /* c */ begin null; end;"
+        );
+        assert_eq!(
+            statements(&text, Dialect::Oracle),
+            [
+                "select 1 from dual",
+                block,
+                procedure,
+                "select 2 / 1 from dual",
+                "create table t (a int)",
+                "create type_x",
+                "begin null; end;",
+            ]
+        );
+        // Only Oracle's statements work this way.
+        assert_eq!(
+            statements("begin; select 1", Dialect::Postgres),
+            ["begin", "select 1"]
         );
     }
 

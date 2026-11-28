@@ -2,8 +2,8 @@
 //!
 //! This is the first of two layers and it fails closed: anything not
 //! recognised as harmless is refused. The server's read-only transaction is
-//! the guarantee against writes. There are rules for PostgreSQL and for MySQL
-//! and MariaDB; Oracle statements are all refused so far.
+//! the guarantee against writes, as far as each database allows: see
+//! [`oracle`] for where it does less. There are rules per dialect.
 
 use zed_db_proto::{Dialect, StatementKind};
 
@@ -75,7 +75,14 @@ pub fn classify(statement: &str, dialect: Dialect) -> Classification {
     let words = words_of(&tokens);
     let first = words.first().copied().unwrap_or_default();
     let second = words.get(1).copied().unwrap_or_default();
+    let oracle = dialect == Dialect::Oracle;
     let kind = match first {
+        // In Oracle `BEGIN` opens a block. A transaction starts by itself, or
+        // with `SET TRANSACTION`.
+        "set" if oracle && second == "transaction" => StatementKind::Begin,
+        "set" if oracle => StatementKind::SessionSetting,
+        "alter" if oracle && second == "session" => StatementKind::SessionSetting,
+        "begin" if oracle => StatementKind::Other,
         // `BEGIN NOT ATOMIC` is a MariaDB block, not a transaction.
         "begin" if second != "not" => StatementKind::Begin,
         "start" if second == "transaction" => StatementKind::Begin,
@@ -98,7 +105,7 @@ fn violation(tokens: &[Token], dialect: Dialect) -> Option<String> {
     match dialect {
         Dialect::Postgres => postgres_violation(tokens),
         Dialect::MySql => mysql::violation(tokens),
-        Dialect::Oracle => Some("read-only rules do not exist for Oracle yet".into()),
+        Dialect::Oracle => oracle::violation(tokens),
     }
 }
 
@@ -254,7 +261,11 @@ fn tokenize(text: &str, dialect: Dialect) -> Vec<Token> {
         } else if byte == b'"' {
             let inner = &text[i + 1..end];
             Token::Quoted(inner.strip_suffix('"').unwrap_or(inner).to_owned())
-        } else if byte == b'\'' || (byte == b'$' && end > i + 1) {
+        } else if byte == b'\''
+            || (byte == b'$' && end > i + 1)
+            // `q'[…]'` and `N'…'` are strings.
+            || (dialect == Dialect::Oracle && text[i..end].contains('\''))
+        {
             Token::Literal
         } else if byte.is_ascii_alphabetic() || byte == b'_' || !byte.is_ascii() {
             Token::Word(text[i..end].to_ascii_lowercase())
@@ -270,6 +281,7 @@ fn tokenize(text: &str, dialect: Dialect) -> Vec<Token> {
 }
 
 mod mysql;
+mod oracle;
 
 #[cfg(test)]
 mod tests {
@@ -376,14 +388,5 @@ mod tests {
         assert_eq!(kind("rollback to a"), StatementKind::Savepoint);
         assert_eq!(kind("set search_path = a"), StatementKind::SessionSetting);
         assert_eq!(kind("select 1"), StatementKind::Other);
-    }
-
-    #[test]
-    fn other_dialects_are_refused_for_now() {
-        assert!(
-            classify("select 1", Dialect::Oracle)
-                .read_only_violation
-                .is_some()
-        );
     }
 }

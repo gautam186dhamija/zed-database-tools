@@ -39,10 +39,14 @@ fn mysql() {
 }
 
 #[test]
-fn oracle_refuses_everything_until_it_has_rules() {
-    assert!(
-        classify("select 1 from dual", Dialect::Oracle)
-            .read_only_violation
-            .is_some()
+fn oracle() {
+    let allowed = include_str!("corpus/oracle_allowed.sql");
+    let blocked = include_str!("corpus/oracle_blocked.sql");
+    assert!(allowed.lines().count() + blocked.lines().count() >= 200);
+    assert_eq!(wrong(allowed, Dialect::Oracle, true), [""; 0], "refused");
+    assert_eq!(
+        wrong(blocked, Dialect::Oracle, false),
+        [""; 0],
+        "let through"
     );
 }
