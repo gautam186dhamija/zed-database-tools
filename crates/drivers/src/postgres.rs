@@ -93,10 +93,20 @@ impl Session {
     /// A read-only session also relies on the caller refusing whatever its
     /// guard rejects; this applies the server-side safeguards.
     pub async fn connect(spec: &ConnectionSpec, mode: AccessMode) -> Result<Self, DriverError> {
+        Self::connect_through(spec, None, mode).await
+    }
+
+    /// Like [`Self::connect`], reaching the server through a local port that
+    /// forwards to it. TLS still checks the server's own name.
+    pub async fn connect_through(
+        spec: &ConnectionSpec,
+        forwarded: Option<u16>,
+        mode: AccessMode,
+    ) -> Result<Self, DriverError> {
         let (notice_sender, notices) = mpsc::unbounded_channel();
         // The configured timeout covers only TCP, so the handshake is timed too.
         let timeout = Duration::from_secs(spec.connect_timeout_secs.into());
-        let (client, tls) = tokio::time::timeout(timeout, open(spec, notice_sender))
+        let (client, tls) = tokio::time::timeout(timeout, open(spec, forwarded, notice_sender))
             .await
             .map_err(|_| DriverError::Connect(format!("timed out after {timeout:?}")))??;
 
@@ -274,11 +284,18 @@ impl Session {
 
 async fn open(
     spec: &ConnectionSpec,
+    forwarded: Option<u16>,
     notices: mpsc::UnboundedSender<String>,
 ) -> Result<(Client, Option<MakeRustlsConnect>), DriverError> {
     let mut config = Config::new();
+    // `host` is the name TLS checks; `hostaddr` is where to actually connect.
+    if let Some(port) = forwarded {
+        config.hostaddr(std::net::Ipv4Addr::LOCALHOST.into());
+        config.port(port);
+    } else {
+        config.port(spec.port);
+    }
     config
-        .port(spec.port)
         .user(&spec.user)
         .application_name("zed-db")
         .connect_timeout(Duration::from_secs(spec.connect_timeout_secs.into()));

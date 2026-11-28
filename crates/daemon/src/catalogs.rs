@@ -8,15 +8,15 @@ use std::{
 };
 
 use sha2::{Digest as _, Sha256};
-use zed_db_drivers::postgres::Session;
 use zed_db_proto::{
     AccessMode, CatalogKey, CatalogReply, CatalogSnapshot, ConnectionSpec, RpcError,
 };
 
-use crate::{files, sessions::lock, sessions::rpc_error};
+use crate::{files, sessions::lock, sessions::rpc_error, tunnels::Tunnels};
 
 pub struct Catalogs {
     directory: PathBuf,
+    tunnels: Arc<Tunnels>,
     loaded: Mutex<HashMap<CatalogKey, Arc<CatalogSnapshot>>>,
     /// Keys being loaded in the background. `true` means the schema changed
     /// again meanwhile, so the load must be repeated.
@@ -26,9 +26,10 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
-    pub fn new(directory: PathBuf) -> Self {
+    pub fn new(directory: PathBuf, tunnels: Arc<Tunnels>) -> Self {
         Self {
             directory,
+            tunnels,
             loaded: Mutex::default(),
             loading: Mutex::default(),
             fresh: Mutex::default(),
@@ -71,9 +72,7 @@ impl Catalogs {
     /// disturbed and uncommitted changes are not picked up.
     pub async fn refresh(&self, spec: &ConnectionSpec) -> Result<u64, RpcError> {
         let key = CatalogKey::from(spec);
-        let mut session = Session::connect(spec, AccessMode::ReadOnly)
-            .await
-            .map_err(rpc_error)?;
+        let mut session = self.tunnels.connect(spec, AccessMode::ReadOnly).await?;
         let catalog = session.catalog().await.map_err(rpc_error)?;
         let relations = catalog.relations.len() as u64;
         let revision = SystemTime::now()

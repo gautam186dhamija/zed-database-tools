@@ -6,6 +6,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use crate::tunnels::Tunnels;
 use zed_db_drivers::{
     DriverError,
     postgres::{Canceller, Session, Statement},
@@ -49,6 +50,7 @@ struct Slot {
 
 #[derive(Default)]
 pub struct Sessions {
+    tunnels: Arc<Tunnels>,
     slots: Mutex<Vec<Arc<Slot>>>,
 }
 
@@ -67,6 +69,13 @@ pub struct CatalogDue {
 }
 
 impl Sessions {
+    pub fn new(tunnels: Arc<Tunnels>) -> Self {
+        Self {
+            tunnels,
+            slots: Mutex::default(),
+        }
+    }
+
     pub fn list(&self) -> Vec<SessionInfo> {
         lock(&self.slots)
             .iter()
@@ -141,9 +150,7 @@ impl Sessions {
         let session = match &mut *guard {
             Some(session) => session,
             empty => {
-                let session = Session::connect(&connection, mode)
-                    .await
-                    .map_err(rpc_error)?;
+                let session = self.tunnels.connect(&connection, mode).await?;
                 tracing::info!(source = ?connection.source, ?mode, "connected");
                 *lock(&slot.transaction) = Some(TxState::Idle);
                 *lock(&slot.connected_with) = Some(connection.clone());
@@ -190,6 +197,7 @@ pub fn rpc_error(error: DriverError) -> RpcError {
     let code = match &error {
         DriverError::PasswordRequired => ErrorCode::PasswordRequired,
         DriverError::PasswordRejected(_) => ErrorCode::PasswordRejected,
+        DriverError::Catalog(_) => ErrorCode::Io,
         DriverError::Connect(_) => ErrorCode::Connect,
         DriverError::ConnectionLost(_) => ErrorCode::ConnectionLost,
     };

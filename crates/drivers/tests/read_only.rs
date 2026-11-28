@@ -17,6 +17,7 @@ async fn connect(port: u16, mode: AccessMode) -> Session {
         tls: TlsMode::Disable,
         ca_file: None,
         connect_timeout_secs: 10,
+        ssh: None,
     };
     Session::connect(&spec, mode).await.unwrap()
 }

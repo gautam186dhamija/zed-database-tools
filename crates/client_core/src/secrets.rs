@@ -19,14 +19,18 @@ pub struct KeyringError(String);
 /// sources to have its password sent somewhere else.
 pub fn account(source: &DataSource) -> String {
     // JSON keeps the parts apart whatever characters they contain.
-    serde_json::json!([
+    let mut parts = serde_json::json!([
         source.driver,
         source.user,
         source.host,
         source.port(),
         source.database
-    ])
-    .to_string()
+    ]);
+    // The same address behind another SSH host is another server.
+    if let (Some(ssh), Some(parts)) = (&source.ssh, parts.as_array_mut()) {
+        parts.push(serde_json::json!([ssh.user, ssh.host, ssh.port]));
+    }
+    parts.to_string()
 }
 
 fn entry(source: &DataSource) -> Result<keyring::Entry, KeyringError> {
@@ -73,6 +77,7 @@ mod tests {
             r#"{"driver":"postgres","user":"app","host":"db.example","port":6000}"#,
             r#"{"driver":"postgres","user":"app","host":"db.example","database":"x"}"#,
             r#"{"driver":"mysql","user":"app","host":"db.example","port":5432}"#,
+            r#"{"driver":"postgres","user":"app","host":"db.example","ssh":{"host":"b"}}"#,
         ] {
             assert_ne!(account(&base), account(&source(other)), "{other}");
         }

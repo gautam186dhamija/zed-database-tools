@@ -241,6 +241,7 @@ mod tests {
                         tls: TlsMode::VerifyFull,
                         ca_file: None,
                         connect_timeout_secs: 10,
+                        ssh: None,
                     },
                     mode: AccessMode::ReadOnly,
                     max_rows: 10,

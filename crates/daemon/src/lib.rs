@@ -4,6 +4,7 @@ mod catalogs;
 mod files;
 mod results;
 mod sessions;
+mod tunnels;
 
 use std::{
     io::Read as _,
@@ -50,6 +51,7 @@ struct State {
     clients: AtomicUsize,
     shutdown: Notify,
     sessions: Sessions,
+    tunnels: Arc<tunnels::Tunnels>,
     catalogs: Arc<Catalogs>,
     results: Results,
 }
@@ -98,13 +100,18 @@ async fn serve(options: &Options) -> Result<()> {
     #[cfg(unix)]
     files::restrict_to_owner(&paths.socket(), 0o600)?;
 
+    let tunnels = Arc::new(tunnels::Tunnels::default());
     let state = Arc::new(State {
         token,
         next_exec_id: AtomicU64::new(1),
         clients: AtomicUsize::new(0),
         shutdown: Notify::new(),
-        sessions: Sessions::default(),
-        catalogs: Arc::new(Catalogs::new(paths.state_dir.join("catalog"))),
+        sessions: Sessions::new(Arc::clone(&tunnels)),
+        catalogs: Arc::new(Catalogs::new(
+            paths.state_dir.join("catalog"),
+            Arc::clone(&tunnels),
+        )),
+        tunnels,
         results: Results::default(),
     });
     tracing::info!(pid = std::process::id(), "daemon started");
@@ -133,6 +140,8 @@ async fn serve(options: &Options) -> Result<()> {
         }
     }
     accepting.abort();
+    // `ssh` processes must not outlive the daemon.
+    state.tunnels.close_all().await;
 
     #[cfg(unix)]
     files::remove_if_exists(&paths.socket())?;

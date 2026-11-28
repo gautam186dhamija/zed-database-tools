@@ -80,3 +80,12 @@ Reinstall `zed-db` and run `zed-db daemon stop`. In `playground/.zed/settings.js
 | 6.2 | `zed-db daemon stop`, ▶ again | No password asked | |
 | 6.3 | `zed-db password forget --source playground` in `playground/` | "removed". Change the setting back to `"prompt"` | |
 | 6.4 | If you have a local PostgreSQL: set `"host"` to its socket folder, e.g. `/run/postgresql` | Connects | |
+
+## Feature 7 — SSH tunnels (the connectivity pull request)
+Needs an SSH host of yours that can reach a PostgreSQL server. Add `"ssh": {"host": "..."}` to a source.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 7.1 | `ssh yourhost true` works without a prompt; then ▶ `SELECT 1` | A result through the tunnel | |
+| 7.2 | `zed-db daemon stop`, then `pgrep -af 'ssh -N'` | No tunnel left running | |
+| 7.3 | Point `ssh.host` at a host you never connected to | Fails with advice to connect once with `ssh` | |

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ConnectionSpec;
+use crate::{ConnectionSpec, SshSpec};
 
 /// What decides which catalog applies: where a connection goes and who it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -11,6 +11,8 @@ pub struct CatalogKey {
     pub port: u16,
     pub database: Option<String>,
     pub user: String,
+    /// The same address means a different server behind another SSH host.
+    pub via: Option<String>,
 }
 
 impl From<&ConnectionSpec> for CatalogKey {
@@ -20,6 +22,7 @@ impl From<&ConnectionSpec> for CatalogKey {
             port: spec.port,
             database: spec.database.clone(),
             user: spec.user.clone(),
+            via: spec.ssh.as_ref().map(SshSpec::address),
         }
     }
 }

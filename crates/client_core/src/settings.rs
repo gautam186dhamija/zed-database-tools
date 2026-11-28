@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
-use zed_db_proto::{ConnectionSpec, Secret, TlsMode};
+use zed_db_proto::{ConnectionSpec, Secret, SshSpec, TlsMode};
 
 pub const DEFAULT_MAX_ROWS: u32 = 500;
 
@@ -54,6 +54,37 @@ pub enum Password {
     Keychain,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ssh {
+    /// A host name, or a `Host` from your SSH configuration.
+    pub host: String,
+    pub port: Option<u16>,
+    pub user: Option<String>,
+    pub key_file: Option<String>,
+}
+
+impl Ssh {
+    fn spec(&self) -> SshSpec {
+        SshSpec {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            key_file: self.key_file.clone(),
+        }
+    }
+}
+
+/// Names given to `ssh`. A project can set them, and some SSH configurations
+/// pass host names to a shell, so only characters real names need are allowed.
+fn safe_for_ssh(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
+}
+
 /// Unknown keys are errors: a misspelt `read_only` must not go unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,6 +105,9 @@ pub struct DataSource {
     /// `"prod"` makes read-only the default.
     pub color: Option<String>,
     pub connect_timeout_secs: Option<u32>,
+    /// Tunnel through this SSH host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<Ssh>,
     /// A folder in the explorer. Left out of project approval when unset, so
     /// adding the field did not ask for approvals again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -103,7 +137,32 @@ impl DataSource {
     /// `user@host:port/database`, for people to read.
     pub fn address(&self) -> String {
         let database = self.database.as_deref().unwrap_or_default();
-        format!("{}@{}:{}/{database}", self.user, self.host, self.port())
+        let via = self
+            .ssh
+            .as_ref()
+            .map(|ssh| format!(" through SSH {}", ssh.spec().address()));
+        format!(
+            "{}@{}:{}/{database}{}",
+            self.user,
+            self.host,
+            self.port(),
+            via.unwrap_or_default()
+        )
+    }
+
+    fn check(&self) -> Result<(), &'static str> {
+        let Some(ssh) = &self.ssh else {
+            return Ok(());
+        };
+        if !safe_for_ssh(&ssh.host) || ssh.user.as_deref().is_some_and(|u| !safe_for_ssh(u)) {
+            return Err("\"ssh\" host and user may use only letters, digits and . - _ :");
+        }
+        if !safe_for_ssh(&self.host) {
+            return Err(
+                "with \"ssh\", \"host\" must be a host name or address as the SSH host sees it",
+            );
+        }
+        Ok(())
     }
 
     fn tls_mode(&self) -> TlsMode {
@@ -129,6 +188,7 @@ impl DataSource {
             tls: self.tls_mode(),
             ca_file: self.ca_file.clone(),
             connect_timeout_secs: self.connect_timeout_secs.unwrap_or(10),
+            ssh: self.ssh.as_ref().map(Ssh::spec),
         }
     }
 }
@@ -210,8 +270,11 @@ impl Settings {
                     path.display()
                 );
             }
-            let source = serde_json::from_value(value)
+            let source: DataSource = serde_json::from_value(value)
                 .with_context(|| format!("data source {name:?} in {}", path.display()))?;
+            if let Err(why) = source.check() {
+                anyhow::bail!("data source {name:?} in {}: {why}", path.display());
+            }
             self.sources.insert(name, (source, origin.clone()));
         }
         if file.default_source.is_some() {
@@ -338,6 +401,37 @@ mod tests {
         assert_eq!(settings.sources["db"].1, Origin::User);
         assert_eq!(settings.sources["own"].1, Origin::Project(root.clone()));
         assert_eq!(settings.warnings.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ssh_names_cannot_smuggle_options_or_commands() {
+        let root = directory("ssh");
+        let user = root.join("user.json");
+        let load = |host: &str, ssh: &str| {
+            let json = format!(
+                r#"{{"a": {{"driver": "postgres", "user": "u", "host": "{host}", "ssh": {ssh}}}}}"#
+            );
+            std::fs::write(&user, source(&json)).unwrap();
+            Settings::load(Some(&user), None)
+        };
+        let good = load("db.internal", r#"{"host": "bastion", "user": "me_1"}"#).unwrap();
+        assert_eq!(
+            good.sources["a"].0.address(),
+            "u@db.internal:5432/ through SSH me_1@bastion"
+        );
+        for (host, ssh) in [
+            ("db", r#"{"host": "-oProxyCommand=x"}"#),
+            ("db", r#"{"host": "a b"}"#),
+            ("db", r#"{"host": "$(id)"}"#),
+            ("db", r#"{"host": "h", "user": "a;b"}"#),
+            ("db", r#"{"host": "h", "user": "-l"}"#),
+            ("db`id`", r#"{"host": "h"}"#),
+            ("/run/postgresql", r#"{"host": "h"}"#),
+            ("db", r#"{"host": "h", "config_file": "x"}"#),
+        ] {
+            assert!(load(host, ssh).is_err(), "{host} {ssh}");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

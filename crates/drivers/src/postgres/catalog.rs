@@ -11,21 +11,38 @@ use zed_db_proto::{
 use super::{Session, lost};
 use crate::DriverError;
 
+/// Loads tried while other sessions keep dropping objects.
+const ATTEMPTS: u32 = 5;
+/// Tries at reading definitions before doing without them.
+const DEFINITION_ATTEMPTS: u32 = 10;
 /// Schemas worth listing. Partitions are reached through their parent.
 const VISIBLE_SCHEMA: &str = "n.nspname !~ '^pg_(toast|temp)' \
      AND pg_catalog.has_schema_privilege(n.oid, 'USAGE')";
 const RELATION: &str = "c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition";
 
 impl Session {
-    /// Loads the catalog in one read-only snapshot.
+    /// Loads the catalog in a read-only transaction.
+    ///
+    /// The server's functions that write out definitions fail with "cache
+    /// lookup failed" for an object someone else has just dropped. Each query
+    /// takes its own snapshot, so that trying again no longer sees the object.
+    /// A single snapshot for the whole load would fail the same way each time.
+    /// Rows are matched by object ID, so small differences between queries only
+    /// leave out what changed during the load.
     pub async fn catalog(&mut self) -> Result<Catalog, DriverError> {
-        self.client
-            .batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .await
-            .map_err(lost)?;
-        let catalog = self.read_catalog().await;
-        self.client.batch_execute("ROLLBACK").await.map_err(lost)?;
-        catalog
+        let mut attempts = 1;
+        loop {
+            self.client
+                .batch_execute("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY")
+                .await
+                .map_err(lost)?;
+            let catalog = self.read_catalog().await;
+            self.client.batch_execute("ROLLBACK").await.map_err(lost)?;
+            match catalog {
+                Err(DriverError::Catalog(_)) if attempts < ATTEMPTS => attempts += 1,
+                result => return result,
+            }
+        }
     }
 
     async fn read_catalog(&self) -> Result<Catalog, DriverError> {
@@ -142,26 +159,29 @@ impl Session {
             }
         }
 
-        for (kind, sql) in [
+        for (kind, definition, sql) in [
             (
                 TablePartKind::Index,
-                "SELECT i.indrelid, c.relname, pg_catalog.pg_get_indexdef(i.indexrelid) \
+                "pg_catalog.pg_get_indexdef(i.indexrelid)",
+                "SELECT i.indrelid, c.relname, {definition} \
                  FROM pg_catalog.pg_index i \
                  JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid ORDER BY 1, 2",
             ),
             (
                 TablePartKind::Constraint,
-                "SELECT k.conrelid, k.conname, pg_catalog.pg_get_constraintdef(k.oid) \
+                "pg_catalog.pg_get_constraintdef(k.oid)",
+                "SELECT k.conrelid, k.conname, {definition} \
                  FROM pg_catalog.pg_constraint k \
                  WHERE k.conrelid <> 0 AND k.contype IN ('p', 'u', 'c', 'x', 'f') ORDER BY 1, 2",
             ),
             (
                 TablePartKind::Trigger,
-                "SELECT t.tgrelid, t.tgname, pg_catalog.pg_get_triggerdef(t.oid) \
+                "pg_catalog.pg_get_triggerdef(t.oid)",
+                "SELECT t.tgrelid, t.tgname, {definition} \
                  FROM pg_catalog.pg_trigger t WHERE NOT t.tgisinternal ORDER BY 1, 2",
             ),
         ] {
-            for row in self.rows(sql).await? {
+            for row in self.with_definitions(sql, &[definition]).await? {
                 if let Some(&at) = index.get(&text(&row, 0)) {
                     catalog.relations[at].parts.push(TablePart {
                         kind,
@@ -207,7 +227,7 @@ impl Session {
                 ObjectKind::Procedure,
                 format!(
                     "SELECT n.nspname, p.proname, \
-                            '(' || pg_catalog.pg_get_function_arguments(p.oid) || ')' \
+                            '(' || coalesce(pg_catalog.pg_get_function_arguments(p.oid), '') || ')' \
                      FROM pg_catalog.pg_proc p \
                      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace \
                      WHERE {VISIBLE_SCHEMA} AND p.prokind = 'p' ORDER BY 1, 2"
@@ -234,11 +254,10 @@ impl Session {
         }
 
         // One signature per name is enough for completion.
-        catalog.functions = self
-            .rows(&format!(
-                "SELECT DISTINCT ON (n.nspname, p.proname) n.nspname, p.proname, \
-                        pg_catalog.pg_get_function_arguments(p.oid), \
-                        pg_catalog.pg_get_function_result(p.oid) \
+        let sql = format!(
+            "SELECT DISTINCT ON (n.nspname, p.proname) n.nspname, p.proname, \
+                        {{arguments}}, \
+                        {{result}} \
                  FROM pg_catalog.pg_proc p \
                  JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace \
                  WHERE {VISIBLE_SCHEMA} AND p.prokind IN ('f', 'a', 'w') \
@@ -246,7 +265,15 @@ impl Session {
                    AND p.prorettype <> 'pg_catalog.internal'::pg_catalog.regtype \
                    AND p.proname !~ '^_' \
                  ORDER BY n.nspname, p.proname, p.pronargs"
-            ))
+        );
+        catalog.functions = self
+            .with_definitions(
+                &sql,
+                &[
+                    "pg_catalog.pg_get_function_arguments(p.oid)",
+                    "pg_catalog.pg_get_function_result(p.oid)",
+                ],
+            )
             .await?
             .iter()
             .map(|row| Function {
@@ -259,8 +286,46 @@ impl Session {
         Ok(catalog)
     }
 
+    /// Runs a query that writes out definitions. `{definition}`, or
+    /// `{arguments}` and `{result}`, stand for the expressions that do. If they
+    /// keep failing because objects are being dropped, the rows are read
+    /// without them rather than not at all.
+    async fn with_definitions(
+        &self,
+        sql: &str,
+        expressions: &[&str],
+    ) -> Result<Vec<SimpleQueryRow>, DriverError> {
+        let fill = |values: &[&str]| match values {
+            [definition] => sql.replace("{definition}", definition),
+            [arguments, result] => sql
+                .replace("{arguments}", arguments)
+                .replace("{result}", result),
+            _ => sql.to_owned(),
+        };
+        let full = fill(expressions);
+        for _ in 0..DEFINITION_ATTEMPTS {
+            // An error would otherwise end the whole snapshot.
+            self.rows("SAVEPOINT definitions").await?;
+            match self.rows(&full).await {
+                Err(DriverError::Catalog(_)) => {
+                    self.rows("ROLLBACK TO SAVEPOINT definitions").await?;
+                }
+                result => return result,
+            }
+        }
+        self.rows(&fill(&vec!["''"; expressions.len()])).await
+    }
+
     async fn rows(&self, sql: &str) -> Result<Vec<SimpleQueryRow>, DriverError> {
-        let messages = self.client.simple_query(sql).await.map_err(lost)?;
+        let messages = self.client.simple_query(sql).await.map_err(|error| {
+            match error.as_db_error() {
+                // The server refused a query; the connection is fine.
+                Some(refused) if refused.severity() == "ERROR" => {
+                    DriverError::Catalog(refused.message().to_owned())
+                }
+                _ => lost(error),
+            }
+        })?;
         Ok(messages
             .into_iter()
             .filter_map(|message| match message {

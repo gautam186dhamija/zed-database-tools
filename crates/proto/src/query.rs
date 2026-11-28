@@ -37,6 +37,30 @@ pub enum TlsMode {
 }
 
 /// Everything needed to open a connection. Clients build it from settings.
+/// An SSH host to tunnel through. The system's `ssh` makes the connection, so
+/// `~/.ssh/config`, the agent and `known_hosts` all apply.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SshSpec {
+    pub host: String,
+    pub port: Option<u16>,
+    pub user: Option<String>,
+    pub key_file: Option<String>,
+}
+
+impl SshSpec {
+    /// `user@host:port`, leaving out what the user's SSH settings decide.
+    pub fn address(&self) -> String {
+        let user = self.user.as_ref().map(|user| format!("{user}@"));
+        let port = self.port.map(|port| format!(":{port}"));
+        format!(
+            "{}{}{}",
+            user.unwrap_or_default(),
+            self.host,
+            port.unwrap_or_default()
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionSpec {
     /// The data source name, for messages and logs.
@@ -51,6 +75,8 @@ pub struct ConnectionSpec {
     /// Extra PEM certificate authorities for [`TlsMode::VerifyFull`].
     pub ca_file: Option<String>,
     pub connect_timeout_secs: u32,
+    /// Reach the server through this SSH host.
+    pub ssh: Option<SshSpec>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

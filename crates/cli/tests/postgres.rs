@@ -42,13 +42,23 @@ impl Database {
             )
         };
         let ca = std::env::var("ZDB_TEST_PG_CA").unwrap_or_default();
+        // The database as the SSH test server sees it.
+        let behind_ssh = |bastion: &str, extra: &str| {
+            format!(
+                r#"{{"driver": "postgres", "host": "zdb-test-pg", "port": 5432,
+                    "database": "zdbtest", "user": "postgres",
+                    "password": {{"env": "PG_TEST_PASSWORD"}},
+                    "ssh": {{"host": "{bastion}"}}{extra}}}"#
+            )
+        };
         let by_name = |tls: &str, ca: &str| {
             source(&format!(r#", "tls": "{tls}"{ca}"#)).replace("127.0.0.1", "localhost")
         };
         sandbox.settings(&format!(
             r#"{{"default_source": "pg", "max_rows": 5, "data_sources": {{
                 "pg": {}, "plain": {}, "required": {}, "unverified": {}, "verified": {},
-                "wrongname": {}, "prod": {}, "nopassword": {}, "socket": {}
+                "wrongname": {}, "prod": {}, "nopassword": {}, "socket": {},
+                "tunnel": {}, "tunnelverify": {}, "unknownhost": {}, "changedhost": {}
             }}}}"#,
             source(""),
             source(r#", "tls": "disable""#),
@@ -66,6 +76,14 @@ impl Database {
                 "127.0.0.1",
                 &sandbox.root.join("pgsock").display().to_string()
             ),
+            behind_ssh("zdb-test-bastion", r#", "tls": "require""#),
+            // The certificate names `localhost`, not the server's name here.
+            behind_ssh(
+                "zdb-test-bastion",
+                &format!(r#", "tls": "verify-full", "ca_file": "{ca}""#)
+            ),
+            behind_ssh("zdb-test-unknown", ""),
+            behind_ssh("zdb-test-changed", ""),
         ));
         let file = sandbox.sql_file("");
         let database = Self {
@@ -87,6 +105,10 @@ impl Database {
             .env("ZED_LANGUAGE", "PostgreSQL")
             .env("ZED_SELECTED_TEXT", sql)
             .env("PG_TEST_PASSWORD", PASSWORD);
+        // `ssh` with the test's own settings. The daemon inherits it.
+        if let Ok(ssh) = std::env::var("ZDB_TEST_SSH") {
+            command.env("ZED_DB_SSH", ssh);
+        }
         command
     }
 
@@ -445,36 +467,15 @@ fn stopping_the_client_cancels_the_statement() {
     let Some(db) = Database::new("t_cancel") else {
         return;
     };
-    let running = "select 'running=' || count(*) from pg_stat_activity \
-                   where state = 'active' and query like 'select pg_sleep(3_)'";
-    let count = |expected: &str| {
-        let started = Instant::now();
-        loop {
-            let ran = db.run_in(&db.other_file(), running, &["--read-write"]);
-            if ran.out.contains(&format!("running={expected}\n")) {
-                return;
-            }
-            assert!(started.elapsed() < Duration::from_secs(10), "{}", ran.out);
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    };
-    for flags in [&["--read-write"][..], &[]] {
-        let mut client = db
-            .command(&db.file, "select pg_sleep(30)", flags)
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
-        count("1");
-        // A second run from the same file does not queue behind the first.
-        assert_has(
-            &db.run_in(&db.file, "select 1", flags),
-            "still running another statement",
-        );
-        client.kill().unwrap();
-        client.wait().unwrap();
-        count("0");
-        let after = db.run_in(&db.file, "select 'usable'", flags);
-        assert_has(&after, "usable");
+    for (flags, seconds) in [(&["--read-write"][..], 30), (&[], 31)] {
+        cancels_when_the_client_stops(&db, flags, seconds, || {
+            // A second run from the same file does not queue behind the first.
+            assert_has(
+                &db.run_in(&db.file, "select 1", flags),
+                "still running another statement",
+            );
+        });
+        assert_has(&db.run_in(&db.file, "select 'usable'", flags), "usable");
     }
 }
 
@@ -516,31 +517,105 @@ fn a_unix_socket_connects_queries_and_cancels() {
     let ran = db.run_in(&db.file, "select 'by' || ' socket' as via", socket);
     assert_has(&ran, "by socket");
 
-    let running = "select count(*) as running from pg_stat_activity \
-                   where state = 'active' and query like 'select pg_sleep(4_)'";
+    cancels_when_the_client_stops(&db, socket, 40, || {});
+}
+
+/// Kills a client mid-statement and checks the server stops running it.
+fn cancels_when_the_client_stops(
+    db: &Database,
+    flags: &[&str],
+    seconds: u32,
+    while_running: impl FnOnce(),
+) {
+    let sleep = format!("select pg_sleep({seconds})");
+    let running = format!(
+        "select 'running=' || count(*) as found from pg_stat_activity \
+         where state = 'active' and query = '{sleep}'"
+    );
     let count = |expected: &str| {
         let started = Instant::now();
         loop {
-            let ran = db.run_in(&db.other_file(), running, socket);
-            if ran.out.contains(expected) && ran.out.contains("1 row") {
-                let value = ran.out.lines().nth_back(1).map(str::trim);
-                if value == Some(expected) {
-                    return;
-                }
+            let ran = db.run_in(&db.other_file(), &running, flags);
+            if ran.out.contains(&format!("running={expected}\n")) {
+                return;
             }
             assert!(started.elapsed() < Duration::from_secs(10), "{}", ran.out);
             std::thread::sleep(Duration::from_millis(100));
         }
     };
     let mut client = db
-        .command(&db.file, "select pg_sleep(40)", socket)
+        .command(&db.file, &sleep, flags)
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
     count("1");
+    while_running();
     client.kill().unwrap();
     client.wait().unwrap();
     count("0");
+}
+
+/// `ssh` processes started for this machine's SSH test server.
+#[cfg(unix)]
+fn tunnel_processes() -> usize {
+    let found = std::process::Command::new("pgrep")
+        .args(["-f", "^ssh -F [^ ]*test-ssh/config -N"])
+        .output()
+        .unwrap();
+    text(&found.stdout).lines().count()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ssh_tunnel_carries_queries_cancels_and_the_catalog() {
+    if std::env::var_os("ZDB_TEST_SSH").is_none() {
+        return;
+    }
+    let Some(db) = Database::new("t_tunnel") else {
+        return;
+    };
+    let tunnel = &["--source", "tunnel"];
+    let ran = db.run_in(
+        &db.file,
+        "select 'through-' || ssl as tls from pg_stat_ssl where pid = pg_backend_pid()",
+        tunnel,
+    );
+    assert_has(&ran, "through-true");
+    cancels_when_the_client_stops(&db, tunnel, 41, || {});
+    // Several sessions share one tunnel.
+    assert_eq!(tunnel_processes(), 1);
+
+    let loaded = db
+        .sandbox
+        .command(&["schema", "--source", "tunnel"])
+        .env("PG_TEST_PASSWORD", PASSWORD)
+        .env("ZED_DB_SSH", std::env::var("ZDB_TEST_SSH").unwrap())
+        .output()
+        .unwrap();
+    assert!(
+        text(&loaded.stdout).contains("tables and views"),
+        "{}",
+        text(&loaded.stderr)
+    );
+
+    for (source, wanted) in [
+        ("tunnelverify", "certificate"),
+        ("unknownhost", "Connect once with `ssh`"),
+        ("changedhost", "Find out why"),
+    ] {
+        let ran = db.run_in(&db.file, "select 1", &["--source", source]);
+        assert!(!ran.ok && ran.out.contains(wanted), "{source}: {}", ran.out);
+    }
+
+    db.sandbox.output(&["daemon", "stop"]);
+    let started = Instant::now();
+    while tunnel_processes() > 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "ssh outlived the daemon"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 #[test]
@@ -584,6 +659,7 @@ fn catalog(db: &Database) -> Option<zed_db_proto::Catalog> {
         port: std::env::var("ZDB_TEST_PG_PORT").unwrap().parse().unwrap(),
         database: Some("zdbtest".into()),
         user: "postgres".into(),
+        via: None,
     };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -854,6 +930,47 @@ fn the_editor_completes_from_the_real_schema() {
         format!("{s}.authors a ON a.id = b.author_id"),
         "{joins:?}"
     );
+}
+
+#[test]
+fn the_catalog_loads_while_tables_are_being_dropped() {
+    let Some(db) = Database::new("t_churn") else {
+        return;
+    };
+    let s = &db.schema;
+    // Creates and drops indexed tables, each change committed at once.
+    db.write(&format!(
+        "create procedure {s}.churn() language plpgsql as $$ begin \
+           for i in 1..600 loop \
+             execute 'create table {s}.gone (id int primary key, note text unique)'; commit; \
+             execute 'drop table {s}.gone'; commit; \
+           end loop; end $$"
+    ));
+    let mut churn = db
+        .command(
+            &db.other_file(),
+            &format!("call {s}.churn()"),
+            &["--read-write"],
+        )
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut loads = 0;
+    while churn.try_wait().unwrap().is_none() {
+        let loaded = db
+            .sandbox
+            .command(&["schema", "--source", "pg"])
+            .env("PG_TEST_PASSWORD", PASSWORD)
+            .output()
+            .unwrap();
+        assert!(
+            text(&loaded.stdout).contains("tables and views"),
+            "load {loads}: {}",
+            text(&loaded.stderr)
+        );
+        loads += 1;
+    }
+    assert!(churn.wait().unwrap().success());
 }
 
 #[test]

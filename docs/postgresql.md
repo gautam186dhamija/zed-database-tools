@@ -1,7 +1,7 @@
 # Using PostgreSQL
 
 What works today: running one statement at a time from a `.pgsql` file with ▶, in Zed's task terminal.
-Table and column [completion](#5-completion), a [results grid](#6-results-grid) and an [explorer](#7-explorer) work too. SSH tunnels are **not built yet**.
+Table and column [completion](#5-completion), a [results grid](#6-results-grid) and an [explorer](#7-explorer) work too. [SSH tunnels](#ssh-tunnels) work too.
 
 ## 1. Define a data source
 In your Zed settings (`zed: open settings file`):
@@ -59,6 +59,19 @@ Any change to the definition asks again. A project cannot redefine a source from
 
 ## 3. Run
 Click ▶. A password you type is asked for once per session; a mistyped one can be tried again once.
+
+### SSH tunnels
+To reach a database through a bastion host, add `ssh`. `host` and `port` are then **as the SSH host sees them**.
+```jsonc
+"prod": {
+  "driver": "postgres", "host": "db.internal", "user": "app",
+  "ssh": { "host": "bastion.example.com", "user": "me" }   // also "port" and "key_file"
+}
+```
+zed-db runs your system's `ssh`, so a `Host` from `~/.ssh/config`, your agent and jump hosts work.
+It cannot answer questions: connect once with `ssh` first to accept the host's key, and use a key that needs no
+passphrase or is loaded with `ssh-add`. The agent is the one visible to Zed's tasks. SSH password login is not
+supported ([why](adr/004-ssh-through-system-client.md)).
 
 ### Passwords
 With `"password": "keychain"`, you are asked until the password works once. It is then kept in your system

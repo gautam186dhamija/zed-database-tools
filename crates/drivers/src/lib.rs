@@ -12,6 +12,8 @@ pub enum DriverError {
     PasswordRejected(String),
     #[error("cannot connect: {0}")]
     Connect(String),
+    #[error("cannot read the schema: {0}")]
+    Catalog(String),
     /// The session can no longer be used and must be discarded.
     #[error("the database connection was lost: {0}")]
     ConnectionLost(String),

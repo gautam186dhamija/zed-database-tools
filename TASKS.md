@@ -75,7 +75,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** Tested on PG 14 and 17: TLS modes, notices, cancel, transaction state, read-only ([ADR-003](docs/adr/003-read-only-enforcement.md)). **Missing:** portals (large results are read fully, then cut), startup SQL, PG 12/16 runs. Unix sockets untested.
 - [ ] **E2-03 · MySQL/MariaDB driver** (TLS, socket, warnings, KILL QUERY, unbuffered stream + spill, read-only) · 5d · E2-01 — AC: A15 + same as above on MySQL 5.7/8.4 and MariaDB 11.
 - [ ] **E2-04 · Oracle driver** (ODPI-C runtime load, EZConnect/SID/Service/TNS/Wallet, roles, DBMS_OUTPUT, break, NLS) · 6d · E2-01 — AC: A12–A14, A17 on 19c and 23ai Free. Missing Instant Client gives a clear `DriverUnavailable` message with a setup link.
-- [ ] **E2-05 · SSH tunnel manager** · 3d · E1-06 — AC: A08 (key, agent, password). Unknown host key prompts. A mismatch fails.
+- [~] **E2-05 · SSH tunnel manager** · 3d · E1-06 — AC: A08 (key, agent, password). Unknown host key prompts. A mismatch fails.
+  **Status:** Through the system `ssh` ([ADR-004](docs/adr/004-ssh-through-system-client.md)): keys and agent, tested against a real SSH server, including unknown and changed host keys, TLS and cancel. **Missing:** SSH password login; an unknown key gives instructions instead of a prompt.
 - [ ] **E2-06 · Type mapping golden tests** (all common types × 3 dialects) · 2d · E2-02..04 — AC: E22.
 - [~] **E2-07 · Test connection & `zed-db source test/list`** · 1d · E2-02..04 — AC: A03.
   **Status:** `zed-db sources` lists sources. **Missing:** connection test command.
