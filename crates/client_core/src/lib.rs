@@ -1,6 +1,7 @@
 //! Connects to the daemon, starting it when necessary.
 
 pub mod access;
+pub mod safe_text;
 pub mod settings;
 pub mod trust;
 

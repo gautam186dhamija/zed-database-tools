@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -81,6 +81,14 @@ pub enum Request {
     },
     /// Connects and loads the catalog now.
     RefreshCatalog(Box<ConnectionSpec>),
+    /// Lists the result sets the daemon still holds, newest first.
+    Results,
+    /// Reads part of a held result set.
+    Rows {
+        exec_id: u64,
+        offset: u64,
+        limit: u32,
+    },
     /// Its encoding must never change: a newer client uses it to stop an older daemon.
     Shutdown,
 }
@@ -108,6 +116,9 @@ pub enum Response {
     Executed(Box<Execution>),
     Sessions(Vec<SessionInfo>),
     Catalog(CatalogReply),
+    Results(Vec<ResultInfo>),
+    /// `None` once the daemon has dropped that result.
+    Rows(Option<RowPage>),
     CatalogRefreshed {
         relations: u64,
     },

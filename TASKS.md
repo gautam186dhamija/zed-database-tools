@@ -130,7 +130,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E6-01 · Execution pipeline** (resolve source, mirror text, split, safety, params, session-per-file) · 4d · E4-04, E1-06 — AC: C03, C15, C18, C20.
   **Status:** PostgreSQL: resolves the source, splits, applies safety rules, one session per file. **Missing:** parameters, other databases.
 - [ ] **E6-02 · Prompts** (confirm, params, password) routed to the CLI or TUI · 2d · E6-01 — AC: C10, C19.
-- [ ] **E6-03 · Result sets, windows, FetchMore/GetRows, LRU, caps** · 3d · E6-01 — AC: E01. 1M rows with steady memory < 150 MB.
+- [~] **E6-03 · Result sets, windows, FetchMore/GetRows, LRU, caps** · 3d · E6-01 — AC: E01. 1M rows with steady memory < 150 MB.
+  **Status:** The daemon holds the last 10 result sets (100k rows or 64 MB each, 128 MB together) and serves pages. **Missing:** fetching more from the server (needs portals, E2-02), the 1M-row memory measurement.
 - [~] **E6-04 · Transactions: modes, commit/rollback, tx-state events, Oracle DDL warning** · 2d · E6-01 — AC: C07, C08, A23.
   **Status:** PostgreSQL transactions work across runs. **Missing:** modes, events, Oracle warning.
 - [ ] **E6-05 · Server output collection** (NOTICE / WARNINGS / DBMS_OUTPUT) · 1d · E6-01 — AC: C09.

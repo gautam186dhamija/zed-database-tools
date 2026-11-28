@@ -3,36 +3,11 @@
 use std::fmt::Write as _;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr as _};
+pub use zed_db_client_core::safe_text::{block, line};
 use zed_db_proto::{DatabaseError, Execution, Outcome, QueryResult, TxState};
 
 const MAX_COLUMN_WIDTH: usize = 60;
 const NUMERIC: &[&str] = &["int2", "int4", "int8", "numeric", "float4", "float8", "oid"];
-
-/// Text from a database is untrusted: escape sequences in it could rewrite the
-/// screen, and bidirectional controls could disguise what it says.
-fn is_unsafe(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
-/// Makes text safe to print on one line.
-pub fn line(text: &str) -> String {
-    let mut safe = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\n' => safe.push('⏎'),
-            '\t' => safe.push(' '),
-            '\r' => {}
-            c if is_unsafe(c) => safe.push('\u{fffd}'),
-            c => safe.push(c),
-        }
-    }
-    safe
-}
-
-/// Like [`line()`], keeping line breaks.
-pub fn block(text: &str) -> String {
-    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
-}
 
 fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {

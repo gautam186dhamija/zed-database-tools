@@ -27,6 +27,7 @@ async fn run(session: &mut Session, sql: &str, kind: StatementKind) -> Option<St
         sql,
         kind,
         max_rows: 10,
+        max_bytes: 1024,
     };
     match session.execute(statement).await.unwrap() {
         Outcome::Rows(_) => None,
@@ -111,6 +112,7 @@ async fn nothing_can_make_a_read_only_session_write() {
             sql: "select count(*) from t_driver.t",
             kind: StatementKind::Other,
             max_rows: 1,
+            max_bytes: 1024,
         })
         .await
         .unwrap();

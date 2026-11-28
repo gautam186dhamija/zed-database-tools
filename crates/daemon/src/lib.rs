@@ -2,6 +2,7 @@
 
 mod catalogs;
 mod files;
+mod results;
 mod sessions;
 
 use std::{
@@ -22,11 +23,13 @@ use tokio::{io::AsyncReadExt as _, sync::Notify, time::Instant};
 use zed_db_drivers::postgres::{Canceller, Statement};
 use zed_db_proto::{
     AccessMode, ClientKind, Dialect, Envelope, ErrorCode, ExecuteRequest, Execution, Outcome,
-    PROTOCOL_VERSION, Request, Response, RpcError, paths::Paths, read_frame, write_frame,
+    PROTOCOL_VERSION, Request, Response, ResultInfo, RpcError, paths::Paths, read_frame,
+    write_frame,
 };
 
 use crate::{
     catalogs::Catalogs,
+    results::Results,
     sessions::{Sessions, lock},
 };
 
@@ -48,6 +51,7 @@ struct State {
     shutdown: Notify,
     sessions: Sessions,
     catalogs: Arc<Catalogs>,
+    results: Results,
 }
 
 /// Runs until shut down or idle. Returns immediately if another daemon is
@@ -101,6 +105,7 @@ async fn serve(options: &Options) -> Result<()> {
         shutdown: Notify::new(),
         sessions: Sessions::default(),
         catalogs: Arc::new(Catalogs::new(paths.state_dir.join("catalog"))),
+        results: Results::default(),
     });
     tracing::info!(pid = std::process::id(), "daemon started");
 
@@ -259,6 +264,12 @@ async fn handle(
         } => Ok(Response::Catalog(
             state.catalogs.reply(&key, known_revision),
         )),
+        Request::Results => Ok(Response::Results(state.results.list())),
+        Request::Rows {
+            exec_id,
+            offset,
+            limit,
+        } => Ok(Response::Rows(state.results.page(exec_id, offset, limit))),
         Request::RefreshCatalog(connection) => state
             .catalogs
             .refresh(&connection)
@@ -287,6 +298,9 @@ async fn execute(
     let classification = zed_db_sql_assist::classify(&statement, request.dialect);
     let exec_id = state.next_exec_id.fetch_add(1, Ordering::Relaxed);
     let source = request.connection.source.clone();
+    let source_name = source.clone();
+    let path = request.path.clone();
+    let reply_rows = usize::try_from(request.max_rows).unwrap_or(usize::MAX);
     let mode = request.mode;
     tracing::info!(exec_id, ?client, ?source, ?mode, "execute");
 
@@ -316,7 +330,8 @@ async fn execute(
             Statement {
                 sql: &statement,
                 kind: classification.kind,
-                max_rows: usize::try_from(request.max_rows).unwrap_or(usize::MAX),
+                max_rows: results::MAX_ROWS,
+                max_bytes: results::MAX_BYTES,
             },
             // `DO` and `CALL` may run any statement.
             matches!(
@@ -341,11 +356,31 @@ async fn execute(
             .catalogs
             .refresh_later(due.connection, due.schema_changed);
     }
+    let mut outcome = executed.outcome;
+    if let Outcome::Rows(rows) = &mut outcome
+        && !rows.columns.is_empty()
+    {
+        // The reply carries the first rows; the grid reads the rest.
+        let replied = results::fitting(&rows.rows, reply_rows, results::MAX_PAGE_BYTES);
+        let held = std::mem::take(&mut rows.rows);
+        rows.rows = held[..replied].to_vec();
+        let info = ResultInfo {
+            exec_id,
+            source: source_name,
+            path,
+            statement: statement.clone(),
+            columns: rows.columns.clone(),
+            held_rows: held.len() as u64,
+            total_rows: rows.total_rows,
+            elapsed_ms,
+        };
+        state.results.add(info, held);
+    }
     Ok(Execution {
         exec_id,
         statement,
         server: executed.server,
-        outcome: executed.outcome,
+        outcome,
         notices: executed.notices,
         transaction: executed.transaction,
         elapsed_ms,

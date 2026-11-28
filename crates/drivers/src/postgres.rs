@@ -43,8 +43,6 @@ use crate::{DriverError, tls};
 
 /// Longest value returned, in bytes.
 const MAX_VALUE_LEN: usize = 4096;
-/// Stop returning rows once their values add up to this.
-const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_NOTICES: usize = 100;
 
 /// Takes the snapshot that stops the transaction being made read-write. The
@@ -83,6 +81,8 @@ pub struct Statement<'a> {
     pub sql: &'a str,
     pub kind: StatementKind,
     pub max_rows: usize,
+    /// Stop keeping rows once their values add up to this.
+    pub max_bytes: usize,
 }
 
 impl Session {
@@ -211,7 +211,7 @@ impl Session {
                 SimpleQueryMessage::Row(row) => {
                     result.total_rows += 1;
                     // Excess rows are still read, to keep the connection usable.
-                    if result.rows.len() < statement.max_rows && bytes < MAX_RESULT_BYTES {
+                    if result.rows.len() < statement.max_rows && bytes < statement.max_bytes {
                         let mut values = Vec::with_capacity(row.len());
                         for index in 0..row.len() {
                             let value = row.try_get(index)?.map(shorten);

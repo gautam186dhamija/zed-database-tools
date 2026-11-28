@@ -137,3 +137,25 @@ pub struct SessionInfo {
     pub mode: AccessMode,
     pub transaction: TxState,
 }
+
+/// A result set the daemon is holding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultInfo {
+    pub exec_id: u64,
+    pub source: String,
+    pub path: String,
+    pub statement: String,
+    pub columns: Vec<Column>,
+    /// Rows that can be read.
+    pub held_rows: u64,
+    /// Rows the server returned, which may be more.
+    pub total_rows: u64,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowPage {
+    pub offset: u64,
+    /// May hold fewer rows than asked for.
+    pub rows: Vec<Vec<Option<String>>>,
+}

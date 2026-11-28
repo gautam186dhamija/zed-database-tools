@@ -732,6 +732,53 @@ fn the_editor_completes_from_the_real_schema() {
 }
 
 #[test]
+fn the_daemon_holds_results_for_the_grid() {
+    use zed_db_proto::{ClientKind, Request, Response};
+    let Some(db) = Database::new("t_results") else {
+        return;
+    };
+    // `max_rows` is 5 in these settings.
+    let printed = db.write("select n, case when n % 2 = 0 then null else 'x' end as odd from generate_series(1, 3000) n");
+    assert!(printed.contains("first 5 of 3000 rows"), "{printed}");
+    db.write(&format!("create table {}.made (id int)", db.schema));
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let mut daemon =
+                zed_db_client_core::Client::connect(&db.sandbox.paths(), ClientKind::Tui)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            let Response::Results(results) = daemon.request(Request::Results).await.unwrap() else {
+                panic!("expected a list");
+            };
+            // Statements without a result set add nothing.
+            assert_eq!(results.len(), 1);
+            let result = &results[0];
+            assert_eq!((result.held_rows, result.total_rows), (3000, 3000));
+            assert_eq!(result.source, "pg");
+            assert_eq!(result.columns[1].name, "odd");
+            let rows = Request::Rows {
+                exec_id: result.exec_id,
+                offset: 2998,
+                limit: 100,
+            };
+            let Response::Rows(Some(page)) = daemon.request(rows).await.unwrap() else {
+                panic!("expected rows");
+            };
+            assert_eq!(
+                page.rows,
+                [
+                    [Some("2999".to_owned()), Some("x".to_owned())],
+                    [Some("3000".to_owned()), None]
+                ]
+            );
+        });
+}
+
+#[test]
 fn tls_modes() {
     let Some(db) = Database::new("t_tls") else {
         return;
