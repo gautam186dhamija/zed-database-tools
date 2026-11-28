@@ -16,9 +16,11 @@ tokio.workspace = true
 tokio-postgres = "0.7.18"
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 tracing.workspace = true
+mysql_async = { version = "0.37", default-features = false, features = ["default-rustls-ring"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+zed-db-sql-assist.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "net", "io-util", "time"] }

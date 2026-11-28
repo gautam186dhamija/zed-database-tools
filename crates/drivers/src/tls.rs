@@ -32,9 +32,15 @@ pub(crate) fn connector(spec: &ConnectionSpec) -> Result<MakeRustlsConnect, Driv
 }
 
 /// The system's certificate authorities, plus those in `ca_file`.
-fn roots(ca_file: Option<&str>) -> Result<RootCertStore, DriverError> {
-    let mut roots = RootCertStore::empty();
-    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+pub(crate) fn root_certificates(
+    ca_file: Option<&str>,
+) -> Result<Vec<CertificateDer<'static>>, DriverError> {
+    // A system certificate that cannot be used is left out, not an error.
+    let mut found: Vec<_> = rustls_native_certs::load_native_certs()
+        .certs
+        .into_iter()
+        .filter(|certificate| RootCertStore::empty().add(certificate.clone()).is_ok())
+        .collect();
     if let Some(path) = ca_file {
         let failed =
             |error: String| DriverError::Connect(format!("cannot use ca_file {path}: {error}"));
@@ -45,11 +51,18 @@ fn roots(ca_file: Option<&str>) -> Result<RootCertStore, DriverError> {
             return Err(failed("it contains no certificates".into()));
         }
         for certificate in certificates {
-            roots
-                .add(certificate)
+            RootCertStore::empty()
+                .add(certificate.clone())
                 .map_err(|error| failed(error.to_string()))?;
+            found.push(certificate);
         }
     }
+    Ok(found)
+}
+
+fn roots(ca_file: Option<&str>) -> Result<RootCertStore, DriverError> {
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(root_certificates(ca_file)?);
     Ok(roots)
 }
 

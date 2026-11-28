@@ -39,15 +39,7 @@ use zed_db_proto::{
     TlsMode, TxState,
 };
 
-use crate::{DriverError, tls};
-
-/// Longest value kept, in bytes.
-const MAX_VALUE_LEN: usize = 1024 * 1024;
-/// Once a row's values add up to this, the rest are cut short, so that any one
-/// row fits in a reply.
-const MAX_ROW_BYTES: usize = 8 * 1024 * 1024;
-const SHORT_VALUE_LEN: usize = 4096;
-const MAX_NOTICES: usize = 100;
+use crate::{DriverError, Kept, MAX_NOTICES, Statement, tls};
 
 /// Takes the snapshot that stops the transaction being made read-write. The
 /// server takes one by itself before most commands, but not before `SET`.
@@ -79,14 +71,6 @@ impl Canceller {
             tracing::warn!("cannot cancel the running statement: {error}");
         }
     }
-}
-
-pub struct Statement<'a> {
-    pub sql: &'a str,
-    pub kind: StatementKind,
-    pub max_rows: usize,
-    /// Stop keeping rows once their values add up to this.
-    pub max_bytes: usize,
 }
 
 impl Session {
@@ -219,33 +203,14 @@ impl Session {
             affected: None,
             cut_values: 0,
         };
-        let mut bytes = 0;
+        let mut kept = Kept::new(statement);
         let mut stream = pin!(self.client.simple_query_raw(statement.sql).await?);
         while let Some(message) = stream.next().await {
             match message? {
                 SimpleQueryMessage::Row(row) => {
-                    result.total_rows += 1;
-                    // Excess rows are still read, to keep the connection usable.
-                    if result.rows.len() < statement.max_rows && bytes < statement.max_bytes {
-                        let mut values = Vec::with_capacity(row.len());
-                        let mut row_bytes = 0;
-                        for index in 0..row.len() {
-                            let limit = if row_bytes < MAX_ROW_BYTES {
-                                MAX_VALUE_LEN
-                            } else {
-                                SHORT_VALUE_LEN
-                            };
-                            let value = row.try_get(index)?.map(|value| {
-                                result.cut_values += u64::from(value.len() > limit);
-                                shorten(value, limit)
-                            });
-                            let size = value.as_ref().map_or(1, String::len);
-                            row_bytes += size;
-                            bytes += size;
-                            values.push(value);
-                        }
-                        result.rows.push(values);
-                    }
+                    kept.row(&mut result, row.len(), |index| {
+                        row.try_get(index).map(|value| value.map(str::to_owned))
+                    })?;
                 }
                 SimpleQueryMessage::CommandComplete(count) if result.columns.is_empty() => {
                     result.affected = Some(count);
@@ -407,15 +372,4 @@ fn database_error(error: &tokio_postgres::Error) -> Option<DatabaseError> {
             _ => None,
         },
     })
-}
-
-fn shorten(value: &str, limit: usize) -> String {
-    if value.len() <= limit {
-        return value.to_owned();
-    }
-    let mut end = limit;
-    while !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}…", &value[..end])
 }

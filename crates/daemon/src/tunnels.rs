@@ -14,7 +14,7 @@ use tokio::{
     net::TcpStream,
     process::{Child, Command},
 };
-use zed_db_drivers::postgres::Session;
+use zed_db_drivers::Session;
 use zed_db_proto::{AccessMode, ConnectionSpec, ErrorCode, RpcError, SshSpec};
 
 use crate::sessions::{lock, rpc_error};

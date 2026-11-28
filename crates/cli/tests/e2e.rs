@@ -45,7 +45,11 @@ fn mistakes_are_reported() {
 
     assert!(error("2", &[]).contains("no statement at line 2"));
     assert!(error("1", &[("ZED_LANGUAGE", "SQL")]).contains("unsupported language"));
-    assert!(error("1", &[("ZED_LANGUAGE", "MySQL")]).contains("only PostgreSQL"));
+    let mismatch = error("1", &[("ZED_LANGUAGE", "MySQL")]);
+    assert!(
+        mismatch.contains("this file is MySQL but the data source"),
+        "{mismatch}"
+    );
     let missing = sandbox.run_task(&sandbox.root.join("missing.sql"), "1", &[]);
     assert!(text(&missing.stderr).contains("cannot read"));
 

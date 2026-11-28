@@ -16,6 +16,15 @@
             "database": "zdbtest",
             "user": "postgres",
             "password": "prompt"
+          },
+          // From scripts/test-mysql.sh. Its password is: zdbtest
+          "playground_mysql": {
+            "driver": "mysql",
+            "host": "127.0.0.1",
+            "port": 55306,
+            "database": "zdbtest",
+            "user": "root",
+            "password": "prompt"
           }
         }
       }

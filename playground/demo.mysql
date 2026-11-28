@@ -1,2 +1,8 @@
--- MySQL playground.
-SELECT `a;b` FROM t;
+-- zed-db: source=playground_mysql
+-- MySQL playground. Start the server with: scripts/test-mysql.sh
+SELECT VERSION() AS version, CURRENT_USER() AS who;
+
+SHOW DATABASES;
+
+-- Refused in a read-only session.
+CREATE TABLE zdbtest.should_not_exist (id INT);

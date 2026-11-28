@@ -3,11 +3,12 @@
 
 #![allow(clippy::unwrap_used)]
 
-use zed_db_drivers::postgres::{Session, Statement};
+use zed_db_drivers::{Session, Statement};
 use zed_db_proto::{AccessMode, ConnectionSpec, Outcome, Secret, StatementKind, TlsMode};
 
 async fn connect(port: u16, mode: AccessMode) -> Session {
     let spec = ConnectionSpec {
+        driver: zed_db_proto::Dialect::Postgres,
         source: "test".into(),
         host: "127.0.0.1".into(),
         port,

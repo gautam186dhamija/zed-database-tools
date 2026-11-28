@@ -49,6 +49,14 @@ pub struct RunArgs {
     read_write: bool,
 }
 
+fn language(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::Postgres => "PostgreSQL",
+        Dialect::MySql => "MySQL",
+        Dialect::Oracle => "Oracle SQL",
+    }
+}
+
 /// Returns whether the statement succeeded.
 pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
     let dialect = Dialect::from_language(&args.language).with_context(|| {
@@ -81,9 +89,17 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
             }
         )
     })?;
-    if source.driver != Driver::Postgres || dialect != Dialect::Postgres {
-        anyhow::bail!("only PostgreSQL files and data sources can run statements so far");
-    }
+    anyhow::ensure!(
+        source.driver != Driver::Oracle,
+        "Oracle data sources cannot run statements yet"
+    );
+    anyhow::ensure!(
+        source.driver.dialect() == dialect,
+        "this file is {} but the data source {name:?} is {}: change the file's language or \
+         choose another source",
+        language(dialect),
+        language(source.driver.dialect()),
+    );
 
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     if let Origin::Project(project) = origin {

@@ -70,10 +70,12 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
   **Status:** The daemon log holds no SQL, values or server error messages. **Missing:** structured format.
 
 ### Epic E2 · Drivers (M1)
-- [ ] **E2-01 · Driver trait + Value/Column mapping framework** · 2d · E1-06
+- [~] **E2-01 · Driver trait + Value/Column mapping framework** · 2d · E1-06
+  **Status:** One session type over the drivers, with shared row limits. An enum rather than a trait. **Missing:** typed values: every value is the server's text.
 - [~] **E2-02 · PostgreSQL driver** (connect, TLS modes, notices, cancel, portals, tx state, read-only, startup) · 5d · E2-01 — AC: A01, A07, A16, A19–A23 on PG 12/16/17. Cancelling `pg_sleep(60)` returns within 1 s.
   **Status:** Tested on PG 14 and 17: TLS modes, notices, cancel, transaction state, read-only ([ADR-003](docs/adr/003-read-only-enforcement.md)). **Missing:** portals (large results are read fully, then cut), startup SQL, PG 12/16 runs. Unix sockets untested.
-- [ ] **E2-03 · MySQL/MariaDB driver** (TLS, socket, warnings, KILL QUERY, unbuffered stream + spill, read-only) · 5d · E2-01 — AC: A15 + same as above on MySQL 5.7/8.4 and MariaDB 11.
+- [~] **E2-03 · MySQL/MariaDB driver** (TLS, socket, warnings, KILL QUERY, unbuffered stream + spill, read-only) · 5d · E2-01 — AC: A15 + same as above on MySQL 5.7/8.4 and MariaDB 11.
+  **Status:** TLS, socket (through a relay), warnings, KILL QUERY and read-only, tested on MySQL 5.7, 8.4 and MariaDB 11 ([guide](docs/mysql.md)). **Missing:** streaming to disk (large results are read fully, then cut), TLS to MySQL 5.7, bodies containing `;`.
 - [ ] **E2-04 · Oracle driver** (ODPI-C runtime load, EZConnect/SID/Service/TNS/Wallet, roles, DBMS_OUTPUT, break, NLS) · 6d · E2-01 — AC: A12–A14, A17 on 19c and 23ai Free. Missing Instant Client gives a clear `DriverUnavailable` message with a setup link.
 - [~] **E2-05 · SSH tunnel manager** · 3d · E1-06 — AC: A08 (key, agent, password). Unknown host key prompts. A mismatch fails.
   **Status:** Through the system `ssh` ([ADR-004](docs/adr/004-ssh-through-system-client.md)): keys and agent, tested against a real SSH server, including unknown and changed host keys, TLS and cancel. **Missing:** SSH password login; an unknown key gives instructions instead of a prompt.
@@ -176,9 +178,9 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 
 ### Epic E10 · Read-only connections (M1 + M3)
 - [~] **E10-01 · Read-only statement guard** (allow/deny classes, protect RO session variables, fail closed) · 2d · E4-04 — AC: corpus of ≥ 200 statements per dialect passes. Unparseable input is blocked in RO.
-  **Status:** PostgreSQL guard, fails closed ([ADR-003](docs/adr/003-read-only-enforcement.md)). **Missing:** MySQL, Oracle and the 200-statement corpora.
+  **Status:** PostgreSQL and MySQL guards, fail closed ([ADR-003](docs/adr/003-read-only-enforcement.md)), each against over 200 statements (about half are distinct forms; the rest vary the table). **Missing:** Oracle.
 - [~] **E10-02 · Server-level RO per dialect + `set_access_mode` + strength reporting** · 2d · E2-02..04 — AC: a side-effecting function in a SELECT fails on PG/MySQL. Oracle starts every tx with `SET TRANSACTION READ ONLY`. RO→RW with an open tx is refused.
-  **Status:** PostgreSQL server-side enforcement. **Missing:** other databases, switching modes, strength reporting.
+  **Status:** PostgreSQL and MySQL server-side enforcement; a function that writes fails on both. **Missing:** Oracle, switching modes, strength reporting.
 - [~] **E10-03 · `Connect{mode}`, `SetAccessMode` RPC, prod default RO, non-TTY CLI default RO** · 1d · E10-02 — AC: A19, A30–A32.
   **Status:** Production default and no-terminal default are read-only. **Missing:** connect and switch-mode requests.
 - [ ] **E10-04 · RO UX:** TUI badge/explorer `R`/toggle, LSP header hint + blocked diagnostic + code actions, CLI flags, console `mode=ro` · 2d · E10-03, E7-01, E6-10

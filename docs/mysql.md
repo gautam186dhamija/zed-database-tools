@@ -1,0 +1,37 @@
+# Using MySQL and MariaDB
+
+Statements run from `.mysql` files as they do from [PostgreSQL](postgresql.md) ones: the same ▶, results,
+results grid, passwords and SSH tunnels. Completion and the schema explorer do **not** work for MySQL yet.
+
+Tested with MySQL 8.4 and 5.7 and with MariaDB 11.
+
+## A data source
+```jsonc
+"shop": { "driver": "mysql", "host": "127.0.0.1", "user": "app", "database": "shop", "password": "keychain" }
+```
+`"driver": "mariadb"` means the same. The port defaults to 3306. A `host` starting with `/` is the **socket file**
+(unlike PostgreSQL, where it is the socket's folder).
+
+## Differences from PostgreSQL
+- Run one statement at a time. Statements containing `;` that MySQL cannot prepare, such as procedure bodies,
+  are **not supported yet**; nor is `DELIMITER`.
+- zed-db removes the `sql_mode` options that change how quotes and backslashes read (`ANSI_QUOTES`,
+  `NO_BACKSLASH_ESCAPES` and modes including them), so `"text"` is always a string.
+- Binary values show as `0x…`. A procedure that returns several results shows only the first.
+- Warnings appear as notices. Large results are read fully, then cut.
+
+## Encryption
+`tls` works as for PostgreSQL. **MySQL 5.7** offers no key exchange that zed-db's TLS library accepts: `require` and
+`verify-full` fail, and `prefer` connects **unencrypted**, saying so above each result. Use an `ssh` tunnel with
+`"tls": "disable"` where the network is not trusted. MySQL 5.7 has had no updates since 2023.
+
+## Read-only mode
+Two layers, as in [ADR-003](adr/003-read-only-enforcement.md):
+1. **The guard** refuses anything it does not recognise as reading, including `/*! … */` text the server would run,
+   `INTO OUTFILE`, locking reads, `CALL`, and functions such as `LOAD_FILE`, `GET_LOCK` and `BENCHMARK`.
+2. **The server**: the session is made read-only again before each statement, and each runs in
+   `START TRANSACTION READ ONLY`, then rolls back. A function that writes is refused by the server.
+
+Not covered by the server: temporary tables stay writable, and some effects are not database writes. A procedure
+could leave the transaction, so only the guard's refusal of `CALL` stops one. For a hard guarantee, use an account
+that has only `SELECT`.

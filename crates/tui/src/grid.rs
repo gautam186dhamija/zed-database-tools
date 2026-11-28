@@ -18,6 +18,9 @@ pub fn is_numeric(type_name: &str) -> bool {
     matches!(
         type_name,
         "int2" | "int4" | "int8" | "numeric" | "float4" | "float8" | "oid"
+            // MySQL and MariaDB.
+            | "tinyint" | "smallint" | "mediumint" | "int" | "bigint" | "decimal" | "float"
+            | "double"
     )
 }
 

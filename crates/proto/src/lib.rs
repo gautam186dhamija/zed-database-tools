@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -232,6 +232,7 @@ mod tests {
                     selection: None,
                     dialect: Dialect::Oracle,
                     connection: ConnectionSpec {
+                        driver: Dialect::Oracle,
                         source: "s".into(),
                         host: "localhost".into(),
                         port: 5432,

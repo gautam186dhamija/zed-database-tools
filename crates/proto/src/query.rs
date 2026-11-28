@@ -65,6 +65,8 @@ impl SshSpec {
 pub struct ConnectionSpec {
     /// The data source name, for messages and logs.
     pub source: String,
+    /// Which database the server is.
+    pub driver: crate::Dialect,
     /// A host name, an IP address, or the directory of a Unix socket.
     pub host: String,
     pub port: u16,

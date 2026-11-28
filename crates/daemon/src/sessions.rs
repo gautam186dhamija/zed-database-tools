@@ -7,10 +7,7 @@ use std::sync::{
 };
 
 use crate::tunnels::Tunnels;
-use zed_db_drivers::{
-    DriverError,
-    postgres::{Canceller, Session, Statement},
-};
+use zed_db_drivers::{Canceller, DriverError, Session, Statement};
 use zed_db_proto::{
     AccessMode, ConnectionSpec, ErrorCode, Outcome, RpcError, SessionInfo, TxState,
 };
@@ -132,7 +129,11 @@ impl Sessions {
             ));
         };
 
-        if guard.as_ref().is_some_and(Session::is_closed) {
+        let closed = match &mut *guard {
+            Some(session) => session.is_closed().await,
+            None => false,
+        };
+        if closed {
             *guard = None;
             let had_transaction = lock(&slot.transaction)
                 .take()

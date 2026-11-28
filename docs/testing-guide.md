@@ -89,3 +89,13 @@ Needs an SSH host of yours that can reach a PostgreSQL server. Add `"ssh": {"hos
 | 7.1 | `ssh yourhost true` works without a prompt; then ▶ `SELECT 1` | A result through the tunnel | |
 | 7.2 | `zed-db daemon stop`, then `pgrep -af 'ssh -N'` | No tunnel left running | |
 | 7.3 | Point `ssh.host` at a host you never connected to | Fails with advice to connect once with `ssh` | |
+
+## Feature 8 — MySQL and MariaDB (the MySQL pull request)
+Run `scripts/test-mysql.sh` (with Docker), then open `playground/demo.mysql`. Password: `zdbtest`.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 8.1 | ▶ the `SELECT VERSION()` statement | A result headed `playground_mysql · MySQL …` | |
+| 8.2 | ▶ `SHOW DATABASES` | The list includes `zdbtest` | |
+| 8.3 | ▶ the `CREATE TABLE`, answering the prompts for a read-only run | Refused: blocked in a read-only session | |
+| 8.4 | `zed-db ui` after 8.1 | The result opens in the grid | |

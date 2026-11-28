@@ -21,7 +21,7 @@ use interprocess::local_socket::{
     tokio::{Listener, Stream, prelude::*},
 };
 use tokio::{io::AsyncReadExt as _, sync::Notify, time::Instant};
-use zed_db_drivers::postgres::{Canceller, Statement};
+use zed_db_drivers::{Canceller, Statement};
 use zed_db_proto::{
     AccessMode, ClientKind, Dialect, Envelope, ErrorCode, ExecuteRequest, Execution, Outcome,
     PROTOCOL_VERSION, Request, Response, ResultInfo, RpcError, paths::Paths, read_frame,
@@ -297,10 +297,17 @@ async fn execute(
     state: &State,
     canceller: &std::sync::Mutex<Option<Canceller>>,
 ) -> Result<Execution, RpcError> {
-    if request.dialect != Dialect::Postgres {
+    if request.dialect == Dialect::Oracle {
         return Err(RpcError::new(
             ErrorCode::Unsupported,
-            "only PostgreSQL can run statements so far",
+            "Oracle statements cannot run yet",
+        ));
+    }
+    // The guard and the splitter must read the text as the server will.
+    if request.dialect != request.connection.driver {
+        return Err(RpcError::new(
+            ErrorCode::Unsupported,
+            "the file's SQL language does not match the data source's database",
         ));
     }
     let statement = resolve_statement(&request).await?;

@@ -12,7 +12,7 @@ use std::{
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
-use zed_db_proto::{ConnectionSpec, Secret, SshSpec, TlsMode};
+use zed_db_proto::{ConnectionSpec, Dialect, Secret, SshSpec, TlsMode};
 
 pub const DEFAULT_MAX_ROWS: u32 = 500;
 
@@ -40,6 +40,17 @@ pub enum Tls {
 pub enum DefaultMode {
     Ro,
     Rw,
+}
+
+impl Driver {
+    /// The SQL this database speaks.
+    pub fn dialect(self) -> Dialect {
+        match self {
+            Self::Postgres => Dialect::Postgres,
+            Self::Mysql => Dialect::MySql,
+            Self::Oracle => Dialect::Oracle,
+        }
+    }
 }
 
 /// Where a password comes from. Settings never hold the password itself.
@@ -180,6 +191,7 @@ impl DataSource {
     pub fn connection(&self, name: &str, password: Option<Secret>) -> ConnectionSpec {
         ConnectionSpec {
             source: name.to_owned(),
+            driver: self.driver.dialect(),
             host: self.host.clone(),
             port: self.port(),
             database: self.database.clone(),

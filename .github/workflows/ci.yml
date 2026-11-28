@@ -41,6 +41,23 @@ jobs:
         run: scripts/test-ssh.sh | sed 's/^export //' >> "$GITHUB_ENV"
       - run: cargo test --locked -p zed-db-drivers -p zed-db-cli -- --nocapture
 
+  mysql:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["mysql:5.7", "mysql:8.4", "mariadb:11"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - name: Start ${{ matrix.image }} with TLS
+        env:
+          ZDB_TEST_MYSQL_IMAGE: ${{ matrix.image }}
+        run: scripts/test-mysql.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - run: cargo test --locked -p zed-db-drivers --test mysql -- --nocapture
+      - run: cargo test --locked -p zed-db-cli --test mysql -- --nocapture
+
   extension:
     timeout-minutes: 10
     runs-on: ubuntu-latest
