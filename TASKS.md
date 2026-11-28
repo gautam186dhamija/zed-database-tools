@@ -34,6 +34,23 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] **P1-00a · Decide how `zed-db` gets onto `PATH` for ▶ tasks** (ADR-002 finding 3)
 - [ ] **P1-00b · Ask Zed registry maintainers whether this extension is acceptable** (ADR-002 finding 4)
 
+## Priority backlog — not built yet (as of 2026-11-28)
+What is missing after the first PostgreSQL slice, highest priority first. This section only sets the **order**.
+Each task's scope and status stay in its epic below. Work top to bottom, and within a row from left to right.
+Estimates are the full task sizes, so partly done tasks (`[~]`) need less.
+
+| Priority | Delivers | Tasks, in order | Estimate | Why here |
+|----------|----------|-----------------|----------|----------|
+| **1** | Table and column completion (PostgreSQL) | E3-01 → E3-04 → E4-01 → E4-02 → E4-03 → E4-05 → E4-07 → E4-06 → E5-01 → E5-02 → E5-03 | 33 d | Central to the DataGrip experience. The schema cache is also needed by the explorer and agents |
+| **2** | Large results and the interactive results grid | E4-04 → E6-01 → E2-02 (portals) → E6-03 → E7-01 → E7-02 | 17 d + rest of E2-02 | Large results are currently read in full. The grid needs paged results first |
+| **3** | Database explorer | E7-11 | 4 d | Needs the schema cache (priority 1) and the TUI shell (priority 2) |
+| **4** | Everyday connections: SSH tunnels, system keyring, Unix sockets | E2-05 → E1-05 (keyring) → E2-10 | 5.5 d | **Move to the top if your databases are only reachable over SSH** |
+| **5** | MySQL and MariaDB | E2-01 → E2-03 → E3-02 | 10 d | Settles the shared driver interface on a second database. Needs its own read-only rules (E10-01, E10-02) |
+| **6** | Oracle | E2-04 → E3-03 | 10 d | Needs Oracle Instant Client installed first (not yet downloaded) |
+| **7** | Writing to production from ▶, and `COPY` | E6-02 → E6-12 → E2-09 | 5 d | Both have a workaround: `zed-db run --read-write`, or another client for `COPY` |
+
+All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not listed here (such as agent-native and hardening) are not ranked by this table.
+
 ## Phase 1 — PostgreSQL, MySQL, Oracle
 
 ### Epic E1 · Daemon core (M1)
@@ -64,6 +81,8 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
   **Status:** `zed-db sources` lists sources. **Missing:** connection test command.
 - [~] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
   **Status:** CI job for PG 14 and 17 using Docker and a script. **Missing:** MySQL and Oracle.
+- [ ] **E2-09 · `COPY` support** (`COPY … TO STDOUT` / `FROM STDIN` with local files) · 2d · E2-02, E6-01 — AC: export and import round-trip. Cancellable. `COPY FROM` is blocked in read-only sessions.
+- [ ] **E2-10 · PostgreSQL over Unix sockets: tests and fixes** · 0.5d · E2-02 — AC: connect, query and cancel through a socket, covered in CI on Linux.
 
 ### Epic E3 · Schema service (M1)
 - [ ] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02
@@ -76,15 +95,18 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 ### Epic E4 · `sql_assist` (M2)
 - [ ] **E4-01 · Dialect descriptors** (keywords, reserved, functions, quoting, case fold) ×3 · 3d · E1-01
 - [ ] **E4-02 · Error-tolerant lexer + fuzzing** · 3d · E4-01
-- [ ] **E4-03 · Statement splitter** (PG `$$`, MySQL `DELIMITER`, Oracle `/` and SQL*Plus) + incremental · 4d · E4-02 — AC: C04. Corpus of ≥ 150 tricky cases passes.
-- [ ] **E4-04 · Classifier + param extraction** · 2d · E4-03 — AC: C10 groundwork, C19 groundwork.
+- [~] **E4-03 · Statement splitter** (PG `$$`, MySQL `DELIMITER`, Oracle `/` and SQL*Plus) + incremental · 4d · E4-02 — AC: C04. Corpus of ≥ 150 tricky cases passes.
+  **Status:** Splits statements with quotes, comments, PG `$$` and Oracle `q'…'`. **Missing:** MySQL `DELIMITER`, Oracle `/` and PL/SQL, incremental splitting, the 150-case corpus.
+- [~] **E4-04 · Classifier + param extraction** · 2d · E4-03 — AC: C10 groundwork, C19 groundwork.
+  **Status:** PostgreSQL statement classes for read-only and transaction handling. **Missing:** parameter extraction, MySQL and Oracle.
 - [ ] **E4-05 · Skeleton parser & completion context** · 5d · E4-03
 - [ ] **E4-06 · Completion engine + ranking + FK joins** · 4d · E4-05, E3-04 — AC: D02–D05. p95 < 30 ms on the 100k-column catalog.
 - [ ] **E4-07 · Resolver (aliases, CTEs, search_path/current schema)** · 3d · E4-05 — AC: D07 groundwork.
 - [ ] **E4-08 · Basic formatter** · 3d · E4-02 — AC: D13. Idempotent. Never changes token text.
 
 ### Epic E5 · LSP (M2)
-- [ ] **E5-01 · LSP skeleton, doc store, DocumentMirror sync to daemon** · 2d · P0-06, E1-03
+- [~] **E5-01 · LSP skeleton, doc store, DocumentMirror sync to daemon** · 2d · P0-06, E1-03
+  **Status:** Language server starts the daemon and offers keyword completion (Phase 0). **Missing:** document sync to the daemon.
 - [ ] **E5-02 · Attachment: header comment, globs, "Attach data source…" / "Switch schema…" code actions** · 2d · E5-01 — AC: C02, D18.
 - [ ] **E5-03 · Completion provider** · 1d · E4-06, E5-02
 - [ ] **E5-04 · Hover** · 1d · E4-07 — AC: B12, D08.
@@ -96,17 +118,22 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] **E5-10 · Snippets for three dialects** · 0.5d · P0-03 — AC: D15.
 
 ### Epic E6 · Execution (M3)
-- [ ] **E6-01 · Execution pipeline** (resolve source, mirror text, split, safety, params, session-per-file) · 4d · E4-04, E1-06 — AC: C03, C15, C18, C20.
+- [~] **E6-01 · Execution pipeline** (resolve source, mirror text, split, safety, params, session-per-file) · 4d · E4-04, E1-06 — AC: C03, C15, C18, C20.
+  **Status:** PostgreSQL: resolves the source, splits, applies safety rules, one session per file. **Missing:** parameters, other databases.
 - [ ] **E6-02 · Prompts** (confirm, params, password) routed to the CLI or TUI · 2d · E6-01 — AC: C10, C19.
 - [ ] **E6-03 · Result sets, windows, FetchMore/GetRows, LRU, caps** · 3d · E6-01 — AC: E01. 1M rows with steady memory < 150 MB.
-- [ ] **E6-04 · Transactions: modes, commit/rollback, tx-state events, Oracle DDL warning** · 2d · E6-01 — AC: C07, C08, A23.
+- [~] **E6-04 · Transactions: modes, commit/rollback, tx-state events, Oracle DDL warning** · 2d · E6-01 — AC: C07, C08, A23.
+  **Status:** PostgreSQL transactions work across runs. **Missing:** modes, events, Oracle warning.
 - [ ] **E6-05 · Server output collection** (NOTICE / WARNINGS / DBMS_OUTPUT) · 1d · E6-01 — AC: C09.
 - [ ] **E6-06 · Explain (3 dialects → PlanNode tree)** · 3d · E6-01 — AC: C13.
 - [ ] **E6-07 · History store** · 1d · E6-01 — AC: C11.
-- [ ] **E6-08 · `zed-db run` CLI** · 1d · E6-02
-- [ ] **E6-09 · runnables.scm for 3 languages + `zed-db setup` (tasks/keymap writer)** · 2d · E6-08, P0-07 — AC: C03 via ▶ and keybinding. Setup previews the diff and asks before writing.
+- [~] **E6-08 · `zed-db run` CLI** · 1d · E6-02
+  **Status:** Runs PostgreSQL statements. **Missing:** other databases.
+- [~] **E6-09 · runnables.scm for 3 languages + `zed-db setup` (tasks/keymap writer)** · 2d · E6-08, P0-07 — AC: C03 via ▶ and keybinding. Setup previews the diff and asks before writing.
+  **Status:** Gutter ▶ ships inside the extension for all three languages. **Missing:** `zed-db setup`.
 - [ ] **E6-10 · LSP: run/explain/cancel/commit/rollback commands + inlay hints + error diagnostics** · 3d · E6-01, E5-01 — AC: C06, C12, A18 (header badge).
 - [ ] **E6-11 · Consoles (`zed-db console`, persisted files)** · 1d · E5-02 — AC: C01, I01.
+- [ ] **E6-12 · Confirmed writes from ▶ on read-only-by-default sources** (design first: how to choose it in Zed, and how a transaction keeps its mode across clicks) · 1d · E6-02 — AC: needs typed confirmation. A file's contents alone can never allow it. `read_only: true` sources stay locked.
 
 ### Epic E7 · TUI (M3–M4)
 - [ ] **E7-01 · TUI shell** (tabs, header, status line, palette `ctrl-p`, overlays, theme-safe colours lint) · 3d · E1-03
@@ -126,9 +153,12 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] **E7-15 · Theme verification across 6 themes, 80×20 layout** · 1d · E7-02..11
 
 ### Epic E10 · Read-only connections (M1 + M3)
-- [ ] **E10-01 · Read-only statement guard** (allow/deny classes, protect RO session variables, fail closed) · 2d · E4-04 — AC: corpus of ≥ 200 statements per dialect passes. Unparseable input is blocked in RO.
-- [ ] **E10-02 · Server-level RO per dialect + `set_access_mode` + strength reporting** · 2d · E2-02..04 — AC: a side-effecting function in a SELECT fails on PG/MySQL. Oracle starts every tx with `SET TRANSACTION READ ONLY`. RO→RW with an open tx is refused.
-- [ ] **E10-03 · `Connect{mode}`, `SetAccessMode` RPC, prod default RO, non-TTY CLI default RO** · 1d · E10-02 — AC: A19, A30–A32.
+- [~] **E10-01 · Read-only statement guard** (allow/deny classes, protect RO session variables, fail closed) · 2d · E4-04 — AC: corpus of ≥ 200 statements per dialect passes. Unparseable input is blocked in RO.
+  **Status:** PostgreSQL guard, fails closed ([ADR-003](docs/adr/003-read-only-enforcement.md)). **Missing:** MySQL, Oracle and the 200-statement corpora.
+- [~] **E10-02 · Server-level RO per dialect + `set_access_mode` + strength reporting** · 2d · E2-02..04 — AC: a side-effecting function in a SELECT fails on PG/MySQL. Oracle starts every tx with `SET TRANSACTION READ ONLY`. RO→RW with an open tx is refused.
+  **Status:** PostgreSQL server-side enforcement. **Missing:** other databases, switching modes, strength reporting.
+- [~] **E10-03 · `Connect{mode}`, `SetAccessMode` RPC, prod default RO, non-TTY CLI default RO** · 1d · E10-02 — AC: A19, A30–A32.
+  **Status:** Production default and no-terminal default are read-only. **Missing:** connect and switch-mode requests.
 - [ ] **E10-04 · RO UX:** TUI badge/explorer `R`/toggle, LSP header hint + blocked diagnostic + code actions, CLI flags, console `mode=ro` · 2d · E10-03, E7-01, E6-10
 - [ ] **E10-05 · `self-check`: warn when an Oracle RO source's user has write privileges** · 0.5d · E10-02
 
@@ -155,7 +185,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 - [ ] **E9-05 · `zed-db self-check`** · 1d
 - [ ] **E9-06 · Publish:** PR to `zed-industries/extensions`, versioning policy, changelog · 1d · all — AC: installable from the Zed extension gallery.
 
-**Totals:** Phase 0 ≈ 13 ideal days. Phase 1 ≈ 203 ideal days (96 tasks overall; read-only + agent-native add ≈ 32 d) → about 21 weeks for 2 engineers, including about 15% buffer.
+**Totals:** Phase 0 ≈ 13 ideal days. Phase 1 ≈ 207 ideal days (99 tasks overall; read-only + agent-native add ≈ 32 d) → about 21 weeks for 2 engineers, including about 15% buffer.
 
 ---
 
