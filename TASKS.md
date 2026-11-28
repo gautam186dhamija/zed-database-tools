@@ -1,0 +1,162 @@
+# TASKS — Zed DB extension
+
+Format: `ID · title · estimate (ideal days) · depends on` with acceptance criteria (AC).
+Catalog IDs (A01, C03 …) refer to [docs/01-feature-catalog.md](docs/01-feature-catalog.md).
+Status: `[ ]` todo · `[~]` in progress · `[x]` done
+
+---
+
+## Phase 0 — Spike & skeleton (≈2 weeks)
+
+- [ ] **P0-01 · Verify extension capabilities V1–V10** · 4d · —
+  AC: each item in plan §2 has a recorded yes/no, a screenshot or log, and the Zed version tested. ADR-001 is written. Fallbacks have been chosen.
+- [ ] **P0-02 · Repo + workspace scaffolding** · 1d · —
+  AC: Cargo workspace with all crates from LLD §1. `cargo build`, clippy and fmt pass in CI. Licence chosen (Apache-2.0/MIT).
+- [ ] **P0-03 · WASM extension skeleton** · 1d · P0-02
+  AC: `extension.toml`, three languages with highlighting via `tree-sitter-sql`. Loads in Zed via *Install Dev Extension*.
+- [ ] **P0-04 · Binary download & launch** · 2d · P0-03
+  AC: `language_server_command` resolves override → PATH → cached → GitHub release. Install status is shown in Zed. Works on macOS, Linux and Windows.
+- [ ] **P0-05 · Release pipeline** · 2d · P0-02
+  AC: tagging builds `zed-db` for 5 targets (cross/cargo-zigbuild for Linux, native runners for macOS/Windows), uploads tar.gz/zip plus a SHA256 manifest.
+- [ ] **P0-06 · Hello-world LSP + daemon** · 2d · P0-04
+  AC: `zed-db lsp` autostarts the daemon. The completion list contains `SELECT`. The daemon answers `Hello` with protocol check and token auth.
+- [ ] **P0-07 · Runnable ▶ → task → daemon round trip** · 1d · P0-06, P0-01(V2)
+  AC: clicking ▶ on a statement runs `zed-db run` and the daemon logs the exact statement text.
+
+## Phase 1 — PostgreSQL, MySQL, Oracle
+
+### Epic E1 · Daemon core (M1)
+- [ ] **E1-01 · `proto` types & envelope codec** · 2d · P0-02 — AC: round-trip property tests for all messages. Version-skew test.
+- [ ] **E1-02 · Daemon lifecycle** (lock, socket perms, token, detach, idle exit, upgrade) · 3d · E1-01 — AC: two concurrent autostarts produce one daemon. Socket is 0600. Exits after idle. Upgrade path is tested.
+- [ ] **E1-03 · `client_core`** (connect/autostart/backoff, request/subscribe API) · 2d · E1-02
+- [ ] **E1-04 · Settings loader** (LSP-provided + JSONC fallback reading Zed settings files, user/project merge) · 2d · E1-03 — AC: project source overrides user source with the same id, with a warning. `${env:X}` substitution (A28).
+- [ ] **E1-05 · Secrets** (keyring, env, session cache, prompt flow) · 2d · E1-03 — AC: A05, A06. Secrets never appear in logs (test greps logs).
+- [ ] **E1-06 · Session actors + registry + cancel path** · 3d · E1-01
+- [ ] **E1-07 · Log redaction + structured logs** · 1d · E1-02 — AC: H05.
+
+### Epic E2 · Drivers (M1)
+- [ ] **E2-01 · Driver trait + Value/Column mapping framework** · 2d · E1-06
+- [ ] **E2-02 · PostgreSQL driver** (connect, TLS modes, notices, cancel, portals, tx state, read-only, startup) · 5d · E2-01 — AC: A01, A07, A16, A19–A23 on PG 12/16/17. Cancelling `pg_sleep(60)` returns within 1 s.
+- [ ] **E2-03 · MySQL/MariaDB driver** (TLS, socket, warnings, KILL QUERY, unbuffered stream + spill, read-only) · 5d · E2-01 — AC: A15 + same as above on MySQL 5.7/8.4 and MariaDB 11.
+- [ ] **E2-04 · Oracle driver** (ODPI-C runtime load, EZConnect/SID/Service/TNS/Wallet, roles, DBMS_OUTPUT, break, NLS) · 6d · E2-01 — AC: A12–A14, A17 on 19c and 23ai Free. Missing Instant Client gives a clear `DriverUnavailable` message with a setup link.
+- [ ] **E2-05 · SSH tunnel manager** · 3d · E1-06 — AC: A08 (key, agent, password). Unknown host key prompts. A mismatch fails.
+- [ ] **E2-06 · Type mapping golden tests** (all common types × 3 dialects) · 2d · E2-02..04 — AC: E22.
+- [ ] **E2-07 · Test connection & `zed-db source test/list`** · 1d · E2-02..04 — AC: A03.
+- [ ] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
+
+### Epic E3 · Schema service (M1)
+- [ ] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02
+- [ ] **E3-02 · MySQL introspection** (B02, B03, B06, batching per schema) · 3d · E2-03
+- [ ] **E3-03 · Oracle introspection** (B02, B03, B05 packages/synonyms; ALL_/DBA_; lazy ALL_ARGUMENTS) · 4d · E2-04
+- [ ] **E3-04 · Catalog cache on disk + rev/delta API + `CatalogUpdated` events** · 2d · E3-01 — AC: B10, B11. Cold start loads 5k tables in < 300 ms.
+- [ ] **E3-05 · DDL generation & DDL files** · 3d · E3-01..03 — AC: F01, G01 (view). Files regenerate on change.
+- [ ] **E3-06 · Perf benchmark: 5k tables / 100k columns** · 1d · E3-01..03 — AC: < 10 s PG/MY, < 30 s OR.
+
+### Epic E4 · `sql_assist` (M2)
+- [ ] **E4-01 · Dialect descriptors** (keywords, reserved, functions, quoting, case fold) ×3 · 3d · E1-01
+- [ ] **E4-02 · Error-tolerant lexer + fuzzing** · 3d · E4-01
+- [ ] **E4-03 · Statement splitter** (PG `$$`, MySQL `DELIMITER`, Oracle `/` and SQL*Plus) + incremental · 4d · E4-02 — AC: C04. Corpus of ≥ 150 tricky cases passes.
+- [ ] **E4-04 · Classifier + param extraction** · 2d · E4-03 — AC: C10 groundwork, C19 groundwork.
+- [ ] **E4-05 · Skeleton parser & completion context** · 5d · E4-03
+- [ ] **E4-06 · Completion engine + ranking + FK joins** · 4d · E4-05, E3-04 — AC: D02–D05. p95 < 30 ms on the 100k-column catalog.
+- [ ] **E4-07 · Resolver (aliases, CTEs, search_path/current schema)** · 3d · E4-05 — AC: D07 groundwork.
+- [ ] **E4-08 · Basic formatter** · 3d · E4-02 — AC: D13. Idempotent. Never changes token text.
+
+### Epic E5 · LSP (M2)
+- [ ] **E5-01 · LSP skeleton, doc store, DocumentMirror sync to daemon** · 2d · P0-06, E1-03
+- [ ] **E5-02 · Attachment: header comment, globs, "Attach data source…" / "Switch schema…" code actions** · 2d · E5-01 — AC: C02, D18.
+- [ ] **E5-03 · Completion provider** · 1d · E4-06, E5-02
+- [ ] **E5-04 · Hover** · 1d · E4-07 — AC: B12, D08.
+- [ ] **E5-05 · Go to definition → DDL file** · 1d · E4-07, E3-05 — AC: B15.
+- [ ] **E5-06 · Workspace symbols (go to object across sources)** · 1d · E3-04 — AC: B13, B22.
+- [ ] **E5-07 · Diagnostics: unresolved objects** · 2d · E4-07 — AC: D10. No false positives when the schema isn't introspected.
+- [ ] **E5-08 · Document symbols + document highlight (current statement)** · 1d · E4-03 — AC: D16, D19.
+- [ ] **E5-09 · Formatting** · 0.5d · E4-08
+- [ ] **E5-10 · Snippets for three dialects** · 0.5d · P0-03 — AC: D15.
+
+### Epic E6 · Execution (M3)
+- [ ] **E6-01 · Execution pipeline** (resolve source, mirror text, split, safety, params, session-per-file) · 4d · E4-04, E1-06 — AC: C03, C15, C18, C20.
+- [ ] **E6-02 · Prompts** (confirm, params, password) routed to the CLI or TUI · 2d · E6-01 — AC: C10, C19.
+- [ ] **E6-03 · Result sets, windows, FetchMore/GetRows, LRU, caps** · 3d · E6-01 — AC: E01. 1M rows with steady memory < 150 MB.
+- [ ] **E6-04 · Transactions: modes, commit/rollback, tx-state events, Oracle DDL warning** · 2d · E6-01 — AC: C07, C08, A23.
+- [ ] **E6-05 · Server output collection** (NOTICE / WARNINGS / DBMS_OUTPUT) · 1d · E6-01 — AC: C09.
+- [ ] **E6-06 · Explain (3 dialects → PlanNode tree)** · 3d · E6-01 — AC: C13.
+- [ ] **E6-07 · History store** · 1d · E6-01 — AC: C11.
+- [ ] **E6-08 · `zed-db run` CLI** · 1d · E6-02
+- [ ] **E6-09 · runnables.scm for 3 languages + `zed-db setup` (tasks/keymap writer)** · 2d · E6-08, P0-07 — AC: C03 via ▶ and keybinding. Setup previews the diff and asks before writing.
+- [ ] **E6-10 · LSP: run/explain/cancel/commit/rollback commands + inlay hints + error diagnostics** · 3d · E6-01, E5-01 — AC: C06, C12, A18 (header badge).
+- [ ] **E6-11 · Consoles (`zed-db console`, persisted files)** · 1d · E5-02 — AC: C01, I01.
+
+### Epic E7 · TUI (M3–M4)
+- [ ] **E7-01 · TUI shell** (tabs, header, status line, palette `ctrl-p`, overlays, theme-safe colours lint) · 3d · E1-03
+- [ ] **E7-02 · Results grid** (virtual rows/cols, widths, sticky header/row numbers, formats) · 5d · E7-01, E6-03 — AC: E01, E21, E22, E12 (hide/resize), smooth scrolling over 1M rows.
+- [ ] **E7-03 · Multiple result tabs, pin** · 1d · E7-02 — AC: C05, C17.
+- [ ] **E7-04 · Filter bar (WHERE/ORDER BY), sort, quick search** · 2d · E7-02 — AC: E02–E04.
+- [ ] **E7-05 · Selection, aggregates, copy-as (TSV/CSV/JSON/SQL/MD/HTML, OSC 52)** · 2d · E7-02 — AC: E13, E14.
+- [ ] **E7-06 · Cell editing, add/clone/delete rows, pending colours** · 4d · E7-02 — AC: E05, E06, E07.
+- [ ] **E7-07 · DML preview + apply + per-row errors** · 2d · E7-06, E6-01 — AC: E07, E08.
+- [ ] **E7-08 · Value viewer + "edit in Zed" round trip** · 2d · E7-02 — AC: E09.
+- [ ] **E7-09 · Record view** · 1d · E7-02 — AC: E10.
+- [ ] **E7-10 · Output, Plan, History, Sessions tabs** · 3d · E6-05..07 — AC: C09, C11, C13, H01.
+- [ ] **E7-11 · Explorer (tree, filter, kinds, groups, actions)** · 4d · E3-04 — AC: B01–B09, B14, B16, A25.
+- [ ] **E7-12 · Drop/truncate with confirmation; SQL generator** · 1d · E7-11 — AC: F04 (P1 part), F07.
+- [ ] **E7-13 · Export to file (CSV/TSV/JSON/SQL/MD) with progress & cancel** · 2d · E6-03 — AC: E17.
+- [ ] **E7-14 · `zed-db source add` wizard (comment-preserving JSONC write)** · 3d · E7-01 — AC: A02, A04.
+- [ ] **E7-15 · Theme verification across 6 themes, 80×20 layout** · 1d · E7-02..11
+
+### Epic E10 · Read-only connections (M1 + M3)
+- [ ] **E10-01 · Read-only statement guard** (allow/deny classes, protect RO session variables, fail closed) · 2d · E4-04 — AC: corpus of ≥ 200 statements per dialect passes. Unparseable input is blocked in RO.
+- [ ] **E10-02 · Server-level RO per dialect + `set_access_mode` + strength reporting** · 2d · E2-02..04 — AC: a side-effecting function in a SELECT fails on PG/MySQL. Oracle starts every tx with `SET TRANSACTION READ ONLY`. RO→RW with an open tx is refused.
+- [ ] **E10-03 · `Connect{mode}`, `SetAccessMode` RPC, prod default RO, non-TTY CLI default RO** · 1d · E10-02 — AC: A19, A30–A32.
+- [ ] **E10-04 · RO UX:** TUI badge/explorer `R`/toggle, LSP header hint + blocked diagnostic + code actions, CLI flags, console `mode=ro` · 2d · E10-03, E7-01, E6-10
+- [ ] **E10-05 · `self-check`: warn when an Oracle RO source's user has write privileges** · 0.5d · E10-02
+
+### Epic E8 · Agent-native (M5; see docs/06)
+- [ ] **E8-01 · MCP server skeleton (`rmcp`), client identity → `ClientKind::Agent{name}`** · 1d · E1-03
+- [ ] **E8-02 · `context_server_command` + `zed-db agent setup` (snippets for external agents + AGENTS.md section)** · 1d · E8-01 — AC: L01.
+- [ ] **E8-03 · Schema tools:** `list_sources`, `get_schema_summary` (token budget + focus ranking), `search_schema`, `describe_object`, `find_join_path` · 4d · E3-04 — AC: L02. A summary of 5k tables fits within `budget_tokens` ±10%.
+- [ ] **E8-04 · Agent sessions + `run_query`/`explain`/`validate_sql` with limits and actionable errors** · 3d · E10-03, E6-01 — AC: L03, L04.
+- [ ] **E8-05 · Policy engine:** access levels, allow/deny, cost guard via EXPLAIN, rate budgets · 3d · E8-04 — AC: L05. Prod can never be `read-write` for agents.
+- [ ] **E8-06 · Masking (rule-based) on agent-routed rows** · 2d · E8-04 — AC: L06 (P1). Masked values never reach MCP output (test).
+- [ ] **E8-07 · Propose → dry-run → approval queue** (PG/MySQL DML) + `get_proposal`/`wait_for_approval` · 4d · E8-05 — AC: L07. Dry-run always rolls back. Agents cannot approve.
+- [ ] **E8-08 · TUI Approvals tab** (approve/reject/edit, countdown, prod highlighting) · 2d · E8-07, E7-01
+- [ ] **E8-09 · Shared context:** `get_ui_context`, TUI `ctrl-g` handoff bundle, LSP "Explain this error with agent…" · 2d · E7-02, E6-10 — AC: L08.
+- [ ] **E8-10 · Audit log + History origin column + agent sessions in Sessions tab** · 1.5d · E6-07 — AC: L09.
+- [ ] **E8-11 · `--json` output for all CLI commands, versioned schemas, `ZED_DB_AGENT`** · 2d · E6-08 — AC: L10.
+- [ ] **E8-12 · Project schema notes + `zed-db agent context`** · 1d · E8-03 — AC: L11.
+- [ ] **E8-13 · Agent E2E evals:** scripted tasks (text→SQL on a seeded schema, error recovery, proposal flow) run against the Zed Agent and Claude Code · 2d · E8-*
+
+### Epic E9 · Hardening & release (M5)
+- [ ] **E9-01 · Remote development validation (SSH project)** · 2d · E6-10 — AC: I08 with a DB reachable only from the remote host.
+- [ ] **E9-02 · Crash/restart resilience tests** (kill daemon mid-query, LSP restart) · 2d · E6-*
+- [ ] **E9-03 · Security review** (socket auth, secrets, prod guards, checksum) · 2d · all
+- [ ] **E9-04 · Docs:** install, Oracle Instant Client guide, settings reference, keybindings, troubleshooting · 3d
+- [ ] **E9-05 · `zed-db self-check`** · 1d
+- [ ] **E9-06 · Publish:** PR to `zed-industries/extensions`, versioning policy, changelog · 1d · all — AC: installable from the Zed extension gallery.
+
+**Totals:** Phase 0 ≈ 13 ideal days. Phase 1 ≈ 203 ideal days (96 tasks overall; read-only + agent-native add ≈ 32 d) → about 21 weeks for 2 engineers, including about 15% buffer.
+
+---
+
+## Phase 2 — Professional features (epics)
+- [ ] **P2-E1 Schema diff & migration scripts** (F05) — `zed-db diff A B` → script + Zed diff view of DDL dumps
+- [ ] **P2-E2 ER diagrams** (F06) — SVG generated (layered layout), opened in Zed image viewer. Mermaid export
+- [ ] **P2-E3 Visual explain / analyze** (C14) — TUI tree with cost bars + SVG flame graph
+- [ ] **P2-E4 Import CSV/TSV/XLSX** (E19) + paste rows (E16) + XLSX export
+- [ ] **P2-E5 Routines:** edit, compile, run with params, Oracle `USER_ERRORS` diagnostics (G01–G03)
+- [ ] **P2-E6 Inspections & quick fixes** (D06, D09, D11, D12, D14, D20, B17)
+- [ ] **P2-E7 Auth:** Kerberos, AWS/GCP/Azure IAM, SSH jump hosts (A08, A10, A11)
+- [ ] **P2-E8 Admin:** activity, kill, users/roles read-only (H02, H03, B07)
+- [ ] **P2-E9 FK navigation, freeze/reorder columns, favourites, stats** (E11, E12, B20, B21)
+- [ ] **P2-E10 SQLite driver** (J01)
+- [ ] **P2-E11 Hover row preview & inline result summaries** (C22 partial)
+- [ ] **P2-E12 Agent-native v2:** auto-masking detectors, value sampling, MCP prompts/resources, elicitation approvals, Oracle dry-run samples, DDL diff for proposals (L06, L07, L12, L13)
+- [ ] **P2-E13 Dump/restore tasks** (F08)
+
+## Phase 3 — Breadth (epics)
+- [ ] **P3-E1 PL/SQL debug adapter** (G04) · **P3-E2 PL/pgSQL debug adapter** (G05)
+- [ ] **P3-E3 More engines:** SQL Server, ClickHouse, DuckDB, Snowflake, Redshift, CockroachDB (J02)
+- [ ] **P3-E4 Data compare, cross-source copy, custom extractors** (E15, E18, E20, F09)
+- [ ] **P3-E5 Charts (SVG)** (E24), full-text data search (E25)
+- [ ] **P3-E6 DDL data sources, virtual FKs, data source import from DBeaver/DataGrip** (A27, A29, B19)
+- [ ] **P3-E7 Native panel** if Zed ships a UI extension API: replace the TUI and keep the daemon and LSP
