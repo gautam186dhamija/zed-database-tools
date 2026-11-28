@@ -26,6 +26,13 @@ enum Command {
     Daemon(DaemonCommand),
     /// Run the language server on stdin/stdout.
     Lsp,
+    /// Serve AI agents over MCP on stdin/stdout, read-only, for the data
+    /// sources that allow it.
+    Mcp {
+        /// The project whose `.zed/settings.json` applies. Default: here.
+        #[arg(long)]
+        project: Option<std::path::PathBuf>,
+    },
     /// Run the statement at the cursor (used by Zed tasks).
     Run(run::RunArgs),
     /// Show results in a grid (run it in a terminal panel).
@@ -88,6 +95,18 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
                 std::process::exit(1);
             }
             Ok(())
+        }
+        Command::Mcp { project } => {
+            let project = match project {
+                Some(project) => std::path::absolute(project)?,
+                None => std::env::current_dir()?,
+            };
+            zed_db_mcp::serve(zed_db_mcp::Context {
+                paths,
+                project,
+                executable: std::env::current_exe()?,
+            })
+            .await
         }
         Command::Sources => sources(),
         Command::Password(command) => run::password(&paths, command),

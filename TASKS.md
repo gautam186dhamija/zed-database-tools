@@ -193,10 +193,12 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [ ] **E10-05 · `self-check`: warn when an Oracle RO source's user has write privileges** · 0.5d · E10-02
 
 ### Epic E8 · Agent-native (M5; see docs/06)
-- [ ] **E8-01 · MCP server skeleton (`rmcp`), client identity → `ClientKind::Agent{name}`** · 1d · E1-03
+- [~] **E8-01 · MCP server skeleton (`rmcp`), client identity → `ClientKind::Agent{name}`** · 1d · E1-03
+  **Status:** `zed-db mcp`: initialize, tools, ping and cancellation. Written directly rather than with `rmcp`; the client's name names its sessions, and the daemon sees `ClientKind::Mcp`, not the name. Tested with a test client only ([guide](docs/agents.md)). **Missing:** trying real clients.
 - [ ] **E8-02 · MCP distribution (decide first, see ADR-002 V7: registry vs `context_servers` settings) + `zed-db agent setup` (snippets for external agents + AGENTS.md section)** · 1d · E8-01 — AC: L01.
 - [ ] **E8-03 · Schema tools:** `list_sources`, `get_schema_summary` (token budget + focus ranking), `search_schema`, `describe_object`, `find_join_path` · 4d · E3-04 — AC: L02. A summary of 5k tables fits within `budget_tokens` ±10%.
-- [ ] **E8-04 · Agent sessions + `run_query`/`explain`/`validate_sql` with limits and actionable errors** · 3d · E10-03, E6-01 — AC: L03, L04.
+- [~] **E8-04 · Agent sessions + `run_query`/`explain`/`validate_sql` with limits and actionable errors** · 3d · E10-03, E6-01 — AC: L03, L04.
+  **Status:** `run_query` and `validate_sql`: opt-in per source, read-only, one statement, row and time limits, separate sessions, cancellation. **Missing:** `explain`, resolving names in `validate_sql`, hints in errors, row estimates.
 - [ ] **E8-05 · Policy engine:** access levels, allow/deny, cost guard via EXPLAIN, rate budgets · 3d · E8-04 — AC: L05. Prod can never be `read-write` for agents.
 - [ ] **E8-06 · Masking (rule-based) on agent-routed rows** · 2d · E8-04 — AC: L06 (P1). Masked values never reach MCP output (test).
 - [ ] **E8-07 · Propose → dry-run → approval queue** (PG/MySQL DML) + `get_proposal`/`wait_for_approval` · 4d · E8-05 — AC: L07. Dry-run always rolls back. Agents cannot approve.

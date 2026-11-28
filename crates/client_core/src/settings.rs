@@ -96,6 +96,28 @@ fn safe_for_ssh(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
 }
 
+/// What AI agents may do with a data source: read, within these limits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Agent {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Most rows returned to an agent. 100 unless set, and 500 at most.
+    pub max_rows: Option<u32>,
+    /// Longest a query may take. 30 seconds unless set, and 300 at most.
+    pub timeout_s: Option<u32>,
+}
+
+impl Agent {
+    pub fn max_rows(&self) -> u32 {
+        self.max_rows.unwrap_or(100).clamp(1, 500)
+    }
+
+    pub fn timeout_secs(&self) -> u32 {
+        self.timeout_s.unwrap_or(30).clamp(1, 300)
+    }
+}
+
 /// Oracle's other ways of naming a database.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,6 +169,10 @@ pub struct DataSource {
     /// For Oracle sources only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oracle: Option<Oracle>,
+    /// Opens the source to AI agents, which may only read. Left out of project
+    /// approval when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<Agent>,
     /// A folder in the explorer. Left out of project approval when unset, so
     /// adding the field did not ask for approvals again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -199,8 +225,13 @@ impl DataSource {
             .ssh
             .as_ref()
             .map(|ssh| format!(" through SSH {}", ssh.spec().address()));
+        // Part of what a person approves for a project's source.
+        let agents = match &self.agent {
+            Some(agent) if agent.enabled => ", open to AI agents",
+            _ => "",
+        };
         format!(
-            "{}@{}:{}/{database}{named}{}",
+            "{}@{}:{}/{database}{named}{}{agents}",
             self.user,
             self.host,
             self.port(),

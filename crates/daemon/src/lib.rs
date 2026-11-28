@@ -303,6 +303,10 @@ async fn execute(
             "the file's SQL language does not match the data source's database",
         ));
     }
+    // The MCP server only ever asks to read; this holds if it ever did not.
+    if client == ClientKind::Mcp && request.mode != AccessMode::ReadOnly {
+        return Err(RpcError::new(ErrorCode::ReadOnly, "agents may only read"));
+    }
     let statement = resolve_statement(&request).await?;
     let classification = zed_db_sql_assist::classify(&statement, request.dialect);
     let exec_id = state.next_exec_id.fetch_add(1, Ordering::Relaxed);
@@ -438,7 +442,10 @@ async fn execute(
             cut_values: rows.cut_values,
             elapsed_ms,
         };
-        state.results.add(info, held);
+        // What an agent reads must not replace what the person is looking at.
+        if client != ClientKind::Mcp {
+            state.results.add(info, held);
+        }
     }
     Ok(Response::Executed(Box::new(Execution {
         exec_id,

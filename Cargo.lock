@@ -4325,6 +4325,7 @@ dependencies = [
  "zed-db-client-core",
  "zed-db-daemon",
  "zed-db-lsp",
+ "zed-db-mcp",
  "zed-db-proto",
  "zed-db-tui",
 ]
@@ -4400,6 +4401,15 @@ dependencies = [
 [[package]]
 name = "zed-db-mcp"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zed-db-client-core",
+ "zed-db-proto",
+ "zed-db-sql-assist",
+]
 
 [[package]]
 name = "zed-db-proto"

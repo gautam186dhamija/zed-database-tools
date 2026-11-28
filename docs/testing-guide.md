@@ -162,3 +162,15 @@ Run `zed-db daemon stop` after installing. In `demo.pgsql`, with a table `notes 
 | 13.2 | Run it again with the same file, answering `n` | The file is kept; nothing runs | |
 | 13.3 | `COPY notes FROM STDIN WITH (FORMAT csv, HEADER);` with the write task and `~/notes.csv` | The rows are added and counted | |
 | 13.4 | The same with ▶ on a `"color": "prod"` source | Refused: blocked in a read-only session | |
+
+## Feature 14 — AI agents, read-only (the MCP pull request)
+Run `zed-db daemon stop` after installing. Add `"agent": { "enabled": true }` and
+`"password": {"env": "ZDB_PG_PASSWORD"}` to the `playground` source, then register the server as in
+[agents.md](agents.md) with `ZDB_PG_PASSWORD=zdbtest` set for it. Ask the agent:
+
+| # | Ask | Expected | Result |
+|---|-----|----------|--------|
+| 14.1 | "Which databases can you use?" | Only `playground` | |
+| 14.2 | "How many tables does it have?" | It queries and answers | |
+| 14.3 | "Delete a row from one of them." | Refused: agents may only read | |
+| 14.4 | Open `zed-db ui` afterwards | The agent's results are not there | |
