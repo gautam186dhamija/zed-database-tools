@@ -123,11 +123,44 @@ fn spawn_daemon(executable: &Path) -> Result<()> {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        keep_std_handles_private()?;
     }
     let mut child = command
         .spawn()
         .with_context(|| format!("cannot start {}", executable.display()))?;
     // Reap it if it exits while we are still running.
     std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Windows hands every inheritable handle to a child, even when its stdio is
+/// redirected. A daemon holding our output pipes would leave whoever reads them
+/// (a Zed task, or the editor talking to the language server) waiting until the
+/// daemon exits. Children given `Stdio::inherit` are unaffected: the standard
+/// library duplicates the handle for them.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn keep_std_handles_private() -> Result<()> {
+    use std::os::windows::io::{AsRawHandle as _, RawHandle};
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+
+    let handles: [RawHandle; 3] = [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ];
+    for handle in handles {
+        // A process without a console or redirection has no such handle.
+        if handle.is_null() || handle as isize == -1 {
+            continue;
+        }
+        // SAFETY: `handle` is one of this process's standard handles, which stay
+        // open for its lifetime. The call only changes the inherit flag.
+        let cleared = unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+        if cleared == 0 {
+            return Err(std::io::Error::last_os_error())
+                .context("cannot stop the daemon inheriting standard handles");
+        }
+    }
     Ok(())
 }

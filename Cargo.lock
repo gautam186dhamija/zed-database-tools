@@ -948,6 +948,7 @@ dependencies = [
  "anyhow",
  "interprocess",
  "tokio",
+ "windows-sys",
  "zed-db-proto",
 ]
 
