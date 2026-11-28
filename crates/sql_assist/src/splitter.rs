@@ -89,8 +89,10 @@ pub(crate) fn skip_comment(bytes: &[u8], i: usize, dialect: Dialect) -> Option<u
         let length = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
         return Some(i + length);
     }
-    // MySQL executes `/*! ... */`, so it is part of a statement, not a comment.
-    if !rest.starts_with(b"/*") || (dialect == Dialect::MySql && rest.starts_with(b"/*!")) {
+    // MySQL executes `/*! ... */`, and MariaDB also `/*M! ... */`, so these
+    // are parts of statements, not comments.
+    let executed = rest.starts_with(b"/*!") || rest.starts_with(b"/*M!");
+    if !rest.starts_with(b"/*") || (dialect == Dialect::MySql && executed) {
         return None;
     }
     Some(skip_block_comment(bytes, i, dialect))

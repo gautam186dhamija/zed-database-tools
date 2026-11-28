@@ -2,7 +2,8 @@
 //!
 //! This is the first of two layers and it fails closed: anything not
 //! recognised as harmless is refused. The server's read-only transaction is
-//! the guarantee against writes. Only PostgreSQL rules exist so far.
+//! the guarantee against writes. There are rules for PostgreSQL and for MySQL
+//! and MariaDB; Oracle statements are all refused so far.
 
 use zed_db_proto::{Dialect, StatementKind};
 
@@ -75,13 +76,15 @@ pub fn classify(statement: &str, dialect: Dialect) -> Classification {
     let first = words.first().copied().unwrap_or_default();
     let second = words.get(1).copied().unwrap_or_default();
     let kind = match first {
-        "begin" => StatementKind::Begin,
+        // `BEGIN NOT ATOMIC` is a MariaDB block, not a transaction.
+        "begin" if second != "not" => StatementKind::Begin,
         "start" if second == "transaction" => StatementKind::Begin,
         // `ROLLBACK TO SAVEPOINT` keeps the transaction open.
         "rollback" | "abort" if words.contains(&"to") => StatementKind::Savepoint,
         "commit" | "end" | "rollback" | "abort" => StatementKind::EndTransaction,
         "savepoint" | "release" => StatementKind::Savepoint,
         "set" | "reset" => StatementKind::SessionSetting,
+        "use" if dialect == Dialect::MySql => StatementKind::SessionSetting,
         _ => StatementKind::Other,
     };
     Classification {
@@ -92,9 +95,14 @@ pub fn classify(statement: &str, dialect: Dialect) -> Classification {
 }
 
 fn violation(tokens: &[Token], dialect: Dialect) -> Option<String> {
-    if dialect != Dialect::Postgres {
-        return Some("read-only rules exist only for PostgreSQL so far".into());
+    match dialect {
+        Dialect::Postgres => postgres_violation(tokens),
+        Dialect::MySql => mysql::violation(tokens),
+        Dialect::Oracle => Some("read-only rules do not exist for Oracle yet".into()),
     }
+}
+
+fn postgres_violation(tokens: &[Token]) -> Option<String> {
     // `U&"..."` can spell any name with escapes, hiding it from the checks below.
     let unicode_identifier = tokens.windows(3).any(|window| {
         matches!(
@@ -105,7 +113,7 @@ fn violation(tokens: &[Token], dialect: Dialect) -> Option<String> {
     if unicode_identifier {
         return Some("Unicode-escaped identifiers cannot be checked".into());
     }
-    if let Some(name) = unsafe_call(tokens) {
+    if let Some(name) = unsafe_call(tokens, UNSAFE_FUNCTIONS, UNSAFE_PREFIXES) {
         return Some(format!(
             "the function {name} can have effects outside a read-only transaction"
         ));
@@ -193,17 +201,15 @@ fn setting_violation(words: &[&str]) -> Option<String> {
     (!allowed).then(|| "only harmless settings such as search_path may be changed".into())
 }
 
-fn unsafe_call(tokens: &[Token]) -> Option<String> {
+fn unsafe_call(tokens: &[Token], functions: &[&str], prefixes: &[&str]) -> Option<String> {
     tokens.windows(2).find_map(|window| {
         let (Token::Word(name) | Token::Quoted(name), Token::Punctuation(b'(')) =
             (&window[0], &window[1])
         else {
             return None;
         };
-        let unsafe_name = UNSAFE_FUNCTIONS.contains(&name.as_str())
-            || UNSAFE_PREFIXES
-                .iter()
-                .any(|prefix| name.starts_with(prefix));
+        let unsafe_name = functions.contains(&name.as_str())
+            || prefixes.iter().any(|prefix| name.starts_with(prefix));
         unsafe_name.then(|| name.clone())
     })
 }
@@ -233,7 +239,19 @@ fn tokenize(text: &str, dialect: Dialect) -> Vec<Token> {
         }
         let end = skip_token(bytes, i, dialect);
         let byte = bytes[i];
-        let token = if byte == b'"' {
+        let token = if byte == b'`' && dialect == Dialect::MySql {
+            let inner = &text[i + 1..end];
+            // MySQL's names of functions ignore case, quoted or not.
+            Token::Quoted(
+                inner
+                    .strip_suffix('`')
+                    .unwrap_or(inner)
+                    .to_ascii_lowercase(),
+            )
+        } else if byte == b'"' && dialect == Dialect::MySql {
+            // A string, since the driver turns `ANSI_QUOTES` off.
+            Token::Literal
+        } else if byte == b'"' {
             let inner = &text[i + 1..end];
             Token::Quoted(inner.strip_suffix('"').unwrap_or(inner).to_owned())
         } else if byte == b'\'' || (byte == b'$' && end > i + 1) {
@@ -250,6 +268,8 @@ fn tokenize(text: &str, dialect: Dialect) -> Vec<Token> {
     }
     tokens
 }
+
+mod mysql;
 
 #[cfg(test)]
 mod tests {
