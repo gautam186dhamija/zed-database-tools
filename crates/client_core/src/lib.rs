@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod safe_text;
+pub mod secrets;
 pub mod settings;
 pub mod trust;
 

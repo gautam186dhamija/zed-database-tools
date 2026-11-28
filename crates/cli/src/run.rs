@@ -6,10 +6,11 @@ use std::{
 };
 
 use anyhow::{Context as _, Result};
-use clap::Args;
+use clap::{Args, Subcommand};
 use zed_db_client_core::{
     Client,
     access::{self, Header, Requested},
+    secrets,
     settings::{self, DEFAULT_MAX_ROWS, DataSource, Driver, Origin, Password, Settings},
     trust,
 };
@@ -108,32 +109,29 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         eprintln!("note: a file header cannot allow writing; use --read-write");
     }
 
-    let password = configured_password(&name, source)?;
     let path = file
         .into_os_string()
         .into_string()
         .map_err(|path| anyhow::anyhow!("path is not valid UTF-8: {path:?}"))?;
-    let mut request = ExecuteRequest {
+    let request = ExecuteRequest {
         path,
         row: args.row,
         column: args.column,
         selection: args.selection,
         dialect,
-        connection: source.connection(&name, password),
+        connection: source.connection(&name, None),
         mode: access.mode,
         max_rows: settings.max_rows.unwrap_or(DEFAULT_MAX_ROWS),
     };
 
     let executable = std::env::current_exe()?;
     let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
-    let mut reply = daemon
-        .request(Request::Execute(Box::new(request.clone())))
-        .await;
-    // Asked only when needed: an open session needs no password.
-    if wants_password(&reply) && interactive {
-        request.connection.password = Some(ask_password(source)?);
-        reply = daemon.request(Request::Execute(Box::new(request))).await;
-    }
+    let reply = request_with_password(&mut daemon, &name, source, interactive, |password| {
+        let mut request = request.clone();
+        request.connection.password = password;
+        Request::Execute(Box::new(request))
+    })
+    .await;
     let execution = match reply {
         Ok(Response::Executed(execution)) => execution,
         Ok(other) => anyhow::bail!("unexpected reply: {other:?}"),
@@ -184,6 +182,9 @@ pub fn load_settings(file: &Path, worktree: Option<&Path>) -> Result<Settings> {
     Ok(settings)
 }
 
+/// Times a typed password may be wrong before giving up.
+const PROMPTS: u32 = 2;
+
 fn configured_password(name: &str, source: &DataSource) -> Result<Option<Secret>> {
     Ok(match &source.password {
         Some(Password::Env(variable)) => {
@@ -191,23 +192,112 @@ fn configured_password(name: &str, source: &DataSource) -> Result<Option<Secret>
                 format!("data source {name:?} reads its password from {variable}, which is not set")
             })?))
         }
+        Some(Password::Keychain) => secrets::load(source).unwrap_or_else(|error| {
+            eprintln!("warning: {}", render::line(&error.to_string()));
+            None
+        }),
         Some(Password::Prompt) | None => None,
     })
 }
 
-fn wants_password(reply: &Result<Response>) -> bool {
-    reply.as_ref().is_err_and(|error| {
-        error
-            .downcast_ref::<RpcError>()
-            .is_some_and(|error| error.code == ErrorCode::PasswordRequired)
-    })
+/// Sends a request, asking for a password only when the server wants one: an
+/// open session needs none. A typed password is saved once it has worked, for
+/// sources that use the keyring.
+async fn request_with_password(
+    daemon: &mut Client,
+    name: &str,
+    source: &DataSource,
+    interactive: bool,
+    request: impl Fn(Option<Secret>) -> Request,
+) -> Result<Response> {
+    let configured = configured_password(name, source)?;
+    let mut reply = daemon.request(request(configured)).await;
+    let from_environment = matches!(source.password, Some(Password::Env(_)));
+    for _ in 0..PROMPTS {
+        let code = reply
+            .as_ref()
+            .err()
+            .and_then(|error| error.downcast_ref::<RpcError>())
+            .map(|error| error.code);
+        match code {
+            Some(ErrorCode::PasswordRequired) => {}
+            // A wrong variable cannot be fixed by typing.
+            Some(ErrorCode::PasswordRejected) if !from_environment => {
+                eprintln!("The server rejected that password.");
+            }
+            _ => break,
+        }
+        if !interactive {
+            break;
+        }
+        let typed = Secret::new(rpassword::prompt_password(format!(
+            "Password for {}: ",
+            render::line(&source.address())
+        ))?);
+        reply = daemon.request(request(Some(typed.clone()))).await;
+        if reply.is_ok() && source.password == Some(Password::Keychain) {
+            match secrets::save(source, &typed) {
+                Ok(()) => eprintln!("Password saved in your system keyring."),
+                Err(error) => eprintln!("warning: {}", render::line(&error.to_string())),
+            }
+        }
+    }
+    reply
 }
 
-fn ask_password(source: &DataSource) -> Result<Secret> {
-    Ok(Secret::new(rpassword::prompt_password(format!(
+#[derive(Subcommand)]
+pub enum PasswordCommand {
+    /// Save a data source's password in the system keyring.
+    Set {
+        #[arg(long)]
+        source: String,
+    },
+    /// Remove it from the keyring.
+    Forget {
+        #[arg(long)]
+        source: String,
+    },
+}
+
+pub fn password(paths: &Paths, command: PasswordCommand) -> Result<()> {
+    let here = std::env::current_dir()?;
+    let settings = load_settings(&here.join("-"), None)?;
+    let (PasswordCommand::Set { source: name } | PasswordCommand::Forget { source: name }) =
+        &command;
+    let (source, origin) = settings
+        .sources
+        .get(name)
+        .with_context(|| format!("no data source named {name:?}"))?;
+    if matches!(command, PasswordCommand::Forget { .. }) {
+        let removed = secrets::forget(source)?;
+        println!(
+            "{}",
+            if removed {
+                "removed"
+            } else {
+                "nothing was saved"
+            }
+        );
+        return Ok(());
+    }
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    anyhow::ensure!(interactive, "saving a password needs a terminal");
+    if let Origin::Project(project) = origin {
+        approve(paths, project, name, source, interactive)?;
+    }
+    let typed = rpassword::prompt_password(format!(
         "Password for {}: ",
         render::line(&source.address())
-    ))?))
+    ))?;
+    secrets::save(source, &Secret::new(typed))?;
+    println!("saved in your system keyring");
+    if source.password != Some(Password::Keychain) {
+        println!(
+            "note: set \"password\": \"keychain\" on {:?} so that it is used",
+            render::line(name)
+        );
+    }
+    Ok(())
 }
 
 #[derive(Args)]
@@ -237,18 +327,12 @@ pub async fn schema(paths: &Paths, args: SchemaArgs) -> Result<()> {
     if let Origin::Project(project) = origin {
         approve(paths, project, &name, source, interactive)?;
     }
-    let mut connection = source.connection(&name, configured_password(&name, source)?);
     let executable = std::env::current_exe()?;
     let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
-    let mut reply = daemon
-        .request(Request::RefreshCatalog(Box::new(connection.clone())))
-        .await;
-    if wants_password(&reply) && interactive {
-        connection.password = Some(ask_password(source)?);
-        reply = daemon
-            .request(Request::RefreshCatalog(Box::new(connection)))
-            .await;
-    }
+    let reply = request_with_password(&mut daemon, &name, source, interactive, |password| {
+        Request::RefreshCatalog(Box::new(source.connection(&name, password)))
+    })
+    .await;
     match reply {
         Ok(Response::CatalogRefreshed { relations }) => {
             println!(
@@ -280,6 +364,9 @@ fn approve(
     let password = match &source.password {
         Some(Password::Env(variable)) => {
             format!("the value of your environment variable {variable}")
+        }
+        Some(Password::Keychain) => {
+            "the password saved in your keyring for this address, or one you type".into()
         }
         Some(Password::Prompt) | None => "a password you type, if the server asks".into(),
     };

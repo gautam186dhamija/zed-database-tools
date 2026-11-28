@@ -32,6 +32,9 @@ enum Command {
     Ui,
     /// Load tables and columns for completion.
     Schema(run::SchemaArgs),
+    /// Save or remove passwords in the system keyring.
+    #[command(subcommand)]
+    Password(run::PasswordCommand),
     /// List the data sources visible from the current directory.
     Sources,
     /// Report where files live and whether the daemon is reachable.
@@ -87,6 +90,7 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
             Ok(())
         }
         Command::Sources => sources(),
+        Command::Password(command) => run::password(&paths, command),
         Command::Ui => zed_db_tui::run(&paths).await,
         Command::Schema(args) => run::schema(&paths, args).await,
         Command::SelfCheck => {

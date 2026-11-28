@@ -11,9 +11,11 @@ anyhow.workspace = true
 directories.workspace = true
 interprocess.workspace = true
 jsonc-parser = { version = "0.34", features = ["serde", "serde_json"] }
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.10"
+thiserror.workspace = true
 tokio.workspace = true
 zed-db-proto.workspace = true
 

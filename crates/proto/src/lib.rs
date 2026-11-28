@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -137,6 +137,7 @@ pub enum ErrorCode {
     Unsupported,
     /// The server wants a password and none was sent.
     PasswordRequired,
+    PasswordRejected,
     Connect,
     /// The session is still running another statement.
     Busy,

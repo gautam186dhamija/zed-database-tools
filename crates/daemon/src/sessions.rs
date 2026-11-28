@@ -189,6 +189,7 @@ impl Sessions {
 pub fn rpc_error(error: DriverError) -> RpcError {
     let code = match &error {
         DriverError::PasswordRequired => ErrorCode::PasswordRequired,
+        DriverError::PasswordRejected(_) => ErrorCode::PasswordRejected,
         DriverError::Connect(_) => ErrorCode::Connect,
         DriverError::ConnectionLost(_) => ErrorCode::ConnectionLost,
     };

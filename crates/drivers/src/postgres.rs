@@ -350,6 +350,8 @@ fn connect_error(spec: &ConnectionSpec, error: &tokio_postgres::Error) -> Driver
     }
     if spec.password.is_none() && message.contains("password missing") {
         DriverError::PasswordRequired
+    } else if error.code() == Some(&SqlState::INVALID_PASSWORD) {
+        DriverError::PasswordRejected(message)
     } else {
         DriverError::Connect(message)
     }

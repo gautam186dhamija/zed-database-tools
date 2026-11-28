@@ -1,7 +1,7 @@
 # Using PostgreSQL
 
 What works today: running one statement at a time from a `.pgsql` file with ▶, in Zed's task terminal.
-Table and column [completion](#5-completion), a [results grid](#6-results-grid) and an [explorer](#7-explorer) work too. SSH tunnels and the system keyring are **not built yet**.
+Table and column [completion](#5-completion), a [results grid](#6-results-grid) and an [explorer](#7-explorer) work too. SSH tunnels are **not built yet**.
 
 ## 1. Define a data source
 In your Zed settings (`zed: open settings file`):
@@ -37,7 +37,7 @@ In your Zed settings (`zed: open settings file`):
 
 | Key | Meaning |
 |-----|---------|
-| `password` | `"prompt"` or `{"env": "NAME"}`. A password written in the file is rejected. With neither, you are asked only if the server wants one. An environment variable must be visible to Zed's tasks |
+| `password` | `"keychain"`, `"prompt"` or `{"env": "NAME"}` ([passwords](#passwords)). A password written in the file is rejected. With neither, you are asked only if the server wants one. An environment variable must be visible to Zed's tasks |
 | `tls` | `disable`, `prefer`, `require` or `verify-full`. Default: `prefer` for this machine, `verify-full` for any other. As in libpq, `prefer` and `require` do **not** check the certificate |
 | `ca_file` | Absolute path of an extra certificate authority for `verify-full` |
 | `read_only` | `true`: nothing can lift it |
@@ -58,7 +58,18 @@ Any change to the definition asks again. A project cannot redefine a source from
 `--source` on the command line wins over this header, which wins over `default_source`.
 
 ## 3. Run
-Click ▶. A password you type is asked for once per session.
+Click ▶. A password you type is asked for once per session; a mistyped one can be tried again once.
+
+### Passwords
+With `"password": "keychain"`, you are asked until the password works once. It is then kept in your system
+keyring (macOS Keychain, Windows Credential Manager, or the Secret Service such as GNOME Keyring on Linux)
+and used without asking. Manage it with:
+```bash
+zed-db password set --source local
+zed-db password forget --source local
+```
+A saved password belongs to one user, host, port and database. A different server never receives it, even
+under the same source name. Reading `~/.pgpass` is not supported yet.
 
 - Each file has its own session, so `BEGIN`, ▶ more statements, then `COMMIT` works. Other files do not see the uncommitted changes.
 - The daemon stays running while a transaction is open. `zed-db daemon status` lists sessions. `zed-db daemon stop` rolls open transactions back.

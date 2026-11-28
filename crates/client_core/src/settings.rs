@@ -50,6 +50,8 @@ pub enum Password {
     Env(String),
     /// Asked for in the terminal.
     Prompt,
+    /// Kept in the system keyring; asked for until it has been saved.
+    Keychain,
 }
 
 /// Unknown keys are errors: a misspelt `read_only` must not go unnoticed.
@@ -197,13 +199,14 @@ impl Settings {
                 continue;
             }
             // Not shown by serde: a rejected value could be a password.
-            if value
-                .get("password")
-                .is_some_and(|password| password.as_str().is_some_and(|text| text != "prompt"))
-            {
+            if value.get("password").is_some_and(|password| {
+                password
+                    .as_str()
+                    .is_some_and(|text| !matches!(text, "prompt" | "keychain"))
+            }) {
                 anyhow::bail!(
                     "data source {name:?} in {}: do not write passwords in settings. \
-                     Use \"password\": {{\"env\": \"VARIABLE\"}} or \"password\": \"prompt\"",
+                     Use \"password\": \"keychain\", \"prompt\" or {{\"env\": \"VARIABLE\"}}",
                     path.display()
                 );
             }
@@ -335,6 +338,24 @@ mod tests {
         assert_eq!(settings.sources["db"].1, Origin::User);
         assert_eq!(settings.sources["own"].1, Origin::Project(root.clone()));
         assert_eq!(settings.warnings.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn every_way_of_giving_a_password_loads() {
+        let root = directory("passwords");
+        let user = root.join("user.json");
+        for (written, expected) in [
+            (r#""prompt""#, Password::Prompt),
+            (r#""keychain""#, Password::Keychain),
+            (r#"{"env": "V"}"#, Password::Env("V".into())),
+        ] {
+            let json =
+                format!(r#"{{"a": {{"driver": "postgres", "user": "u", "password": {written}}}}}"#);
+            std::fs::write(&user, source(&json)).unwrap();
+            let settings = Settings::load(Some(&user), None).unwrap();
+            assert_eq!(settings.sources["a"].0.password, Some(expected));
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -63,7 +63,7 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E1-04 · Settings loader** (LSP-provided + JSONC fallback reading Zed settings files, user/project merge) · 2d · E1-03 — AC: project source overrides user source with the same id, with a warning. `${env:X}` substitution (A28).
   **Status:** Reads user and project settings files. A project **cannot** override a user source (changed for safety) and its sources need approval. **Missing:** settings supplied by the LSP.
 - [~] **E1-05 · Secrets** (keyring, env, session cache, prompt flow) · 2d · E1-03 — AC: A05, A06. Secrets never appear in logs (test greps logs).
-  **Status:** Environment variables and terminal prompt. **Missing:** system keyring.
+  **Status:** Environment variables, prompts with one retry, session cache and the system keyring (tried on GNOME Keyring; macOS and Windows not tried). **Missing:** `.pgpass`.
 - [~] **E1-06 · Session actors + registry + cancel path** · 3d · E1-01
   **Status:** One session per file, source and mode, with cancel when the client leaves. No separate actor tasks.
 - [~] **E1-07 · Log redaction + structured logs** · 1d · E1-02 — AC: H05.

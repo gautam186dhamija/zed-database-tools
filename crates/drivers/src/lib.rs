@@ -7,6 +7,9 @@ mod tls;
 pub enum DriverError {
     #[error("the server requires a password")]
     PasswordRequired,
+    /// Wrong password, or wrong user.
+    #[error("cannot connect: {0}")]
+    PasswordRejected(String),
     #[error("cannot connect: {0}")]
     Connect(String),
     /// The session can no longer be used and must be discarded.

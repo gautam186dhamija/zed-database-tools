@@ -5,7 +5,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use zed_db_client_core::{
     Client,
     safe_text::line,
-    settings::{self, Origin, Password, Settings},
+    secrets,
+    settings::{self, DataSource, Origin, Password, Settings},
     trust,
 };
 use zed_db_proto::{
@@ -59,7 +60,7 @@ fn connection(app: &App, paths: &Paths, name: &str) -> Result<ConnectionSpec, St
         Some(Password::Env(variable)) => Some(Secret::new(
             std::env::var(variable).map_err(|_| format!("{variable} is not set"))?,
         )),
-        Some(Password::Prompt) | None => app.passwords.get(name).cloned(),
+        Some(Password::Prompt | Password::Keychain) | None => app.passwords.get(name).cloned(),
     };
     Ok(source.definition.connection(name, password))
 }
@@ -85,7 +86,7 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
     }
 }
 
-fn outcome(reply: anyhow::Result<Response>) -> JobOutcome {
+fn outcome(reply: anyhow::Result<Response>, from_environment: bool) -> JobOutcome {
     match reply {
         Ok(Response::CatalogRefreshed { relations }) => JobOutcome::Loaded { relations },
         Ok(Response::Executed(execution)) => match execution.outcome {
@@ -95,6 +96,9 @@ fn outcome(reply: anyhow::Result<Response>) -> JobOutcome {
         Ok(_) => JobOutcome::Failed("unexpected reply from the daemon".into()),
         Err(error) => match error.downcast_ref::<RpcError>() {
             Some(rpc) if rpc.code == ErrorCode::PasswordRequired => JobOutcome::PasswordNeeded,
+            Some(rpc) if rpc.code == ErrorCode::PasswordRejected && !from_environment => {
+                JobOutcome::PasswordNeeded
+            }
             _ => JobOutcome::Failed(line(&format!("{error:#}"))),
         },
     }
@@ -102,19 +106,57 @@ fn outcome(reply: anyhow::Result<Response>) -> JobOutcome {
 
 pub fn start(app: &App, job: Job, paths: &Paths, finished: &UnboundedSender<(Job, JobOutcome)>) {
     let connection = connection(app, paths, &job.source);
+    let definition = app
+        .explorer
+        .sources
+        .iter()
+        .find(|s| s.name == job.source)
+        .map(|s| s.definition.clone());
     let (paths, finished) = (paths.clone(), finished.clone());
     // Its own connection, so a slow database does not freeze the screen.
     tokio::spawn(async move {
-        let result = match connection {
-            Err(why) => JobOutcome::Failed(why),
-            Ok(connection) => {
-                let reply = async {
-                    let mut daemon = connect(&paths).await?;
-                    anyhow::Ok(daemon.request(request(&job.kind, connection)).await?)
-                };
-                outcome(reply.await)
+        let result = match (connection, definition) {
+            (Err(why), _) => JobOutcome::Failed(why),
+            (Ok(_), None) => JobOutcome::Failed("that data source is gone".into()),
+            (Ok(connection), Some(definition)) => {
+                run(&paths, &job.kind, connection, definition).await
             }
         };
         let _ = finished.send((job, result));
     });
+}
+
+async fn run(
+    paths: &Paths,
+    kind: &JobKind,
+    mut connection: ConnectionSpec,
+    definition: DataSource,
+) -> JobOutcome {
+    let keychain = definition.password == Some(Password::Keychain);
+    let typed = connection.password.clone().filter(|_| keychain);
+    if keychain && connection.password.is_none() {
+        let wanted = definition.clone();
+        // An unusable keyring just means the password has to be typed.
+        connection.password = tokio::task::spawn_blocking(move || secrets::load(&wanted))
+            .await
+            .ok()
+            .and_then(|loaded| loaded.ok().flatten());
+    }
+    let reply = async {
+        let mut daemon = connect(paths).await?;
+        anyhow::Ok(daemon.request(request(kind, connection)).await?)
+    };
+    let reply = reply.await;
+    // Saved only once it has worked.
+    if reply.is_ok()
+        && let Some(typed) = typed
+    {
+        let saved = tokio::task::spawn_blocking(move || secrets::save(&definition, &typed)).await;
+        if let Ok(Err(error)) = saved {
+            return JobOutcome::Failed(line(&error.to_string()));
+        }
+        return outcome(reply, false);
+    }
+    let from_environment = matches!(definition.password, Some(Password::Env(_)));
+    outcome(reply, from_environment)
 }

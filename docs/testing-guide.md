@@ -69,3 +69,14 @@ Approve the playground source first if asked (`zed-db schema --source playground
 | 5.4 | `b`, `/` type `ord`, `enter`, then `esc` | Finds the table, then restores the tree | |
 | 5.5 | `y`, then `S` on `orders`; paste each | `public.orders`; a SELECT listing the columns | |
 | 5.6 | `enter` on an index | Its definition | |
+
+## Feature 6 — Saved passwords and Unix sockets (the connectivity pull request)
+Reinstall `zed-db` and run `zed-db daemon stop`. In `playground/.zed/settings.json` change the password to `"keychain"`
+(approval is asked again because the source changed).
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 6.1 | ▶ `SELECT 1`, type a wrong password, then `zdbtest` | "rejected", then success and "saved in your system keyring" | |
+| 6.2 | `zed-db daemon stop`, ▶ again | No password asked | |
+| 6.3 | `zed-db password forget --source playground` in `playground/` | "removed". Change the setting back to `"prompt"` | |
+| 6.4 | If you have a local PostgreSQL: set `"host"` to its socket folder, e.g. `/run/postgresql` | Connects | |
