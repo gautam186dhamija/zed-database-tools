@@ -5,15 +5,10 @@
 
 mod common;
 
-use std::{
-    io::{BufRead as _, BufReader, Read as _, Write as _},
-    process::{Child, ChildStdin, ChildStdout, Stdio},
-};
-
-use common::{Sandbox, text};
+use common::{LanguageClient, Sandbox, text};
 
 use interprocess::local_socket::tokio::{Stream, prelude::*};
-use serde_json::{Value, json};
+use serde_json::json;
 use zed_db_proto::{ClientKind, Envelope, ErrorCode, PROTOCOL_VERSION, read_frame, write_frame};
 
 #[test]
@@ -207,92 +202,6 @@ fn idle_daemon_exits_by_itself() {
     assert!(sandbox.daemon_log().contains("idle timeout reached"));
 }
 
-/// A minimal language client speaking JSON-RPC over the server's stdio.
-struct LanguageClient {
-    server: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl LanguageClient {
-    fn start(sandbox: &Sandbox) -> Self {
-        let mut server = sandbox
-            .command(&["lsp"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        Self {
-            input: server.stdin.take().unwrap(),
-            output: BufReader::new(server.stdout.take().unwrap()),
-            server,
-            next_id: 0,
-        }
-    }
-
-    fn send(&mut self, message: &Value) {
-        let body = message.to_string();
-        write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        self.input.flush().unwrap();
-    }
-
-    fn receive(&mut self) -> Value {
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            assert!(
-                self.output.read_line(&mut line).unwrap() > 0,
-                "server exited"
-            );
-            if line == "\r\n" {
-                break;
-            }
-            if let Some(value) = line.strip_prefix("Content-Length: ") {
-                length = value.trim().parse().unwrap();
-            }
-        }
-        let mut body = vec![0; length];
-        self.output.read_exact(&mut body).unwrap();
-        serde_json::from_slice(&body).unwrap()
-    }
-
-    /// Reads until `wanted` matches, answering any requests the server makes.
-    fn receive_until(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
-        loop {
-            let message = self.receive();
-            let server_request = message.get("method").is_some() && message.get("id").is_some();
-            if server_request {
-                let id = message["id"].clone();
-                self.send(&json!({"jsonrpc": "2.0", "id": id, "result": null}));
-            }
-            if wanted(&message) {
-                return message;
-            }
-        }
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
-        let reply = self.receive_until(|m| m["id"] == id && m.get("method").is_none());
-        assert!(reply.get("error").is_none(), "{reply}");
-        reply["result"].clone()
-    }
-
-    fn notify(&mut self, method: &str, params: Value) {
-        self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
-    }
-}
-
-impl Drop for LanguageClient {
-    fn drop(&mut self) {
-        let _ = self.server.kill();
-        let _ = self.server.wait();
-    }
-}
-
 #[test]
 fn language_server_completes_keywords_and_connects_to_daemon() {
     let sandbox = Sandbox::new();
@@ -315,13 +224,14 @@ fn language_server_completes_keywords_and_connects_to_daemon() {
         "textDocument/completion",
         json!({"textDocument": {"uri": uri}, "position": {"line": 1, "character": 3}}),
     );
-    let labels: Vec<_> = completions
+    let labels: Vec<_> = completions["items"]
         .as_array()
         .unwrap()
         .iter()
         .map(|item| item["label"].as_str().unwrap())
         .collect();
-    assert!(labels.contains(&"SELECT") && labels.contains(&"RETURNING"));
+    // Only what matches the typed text; no schema is loaded here.
+    assert_eq!(labels, ["SELECT"]);
 
     let hints = client.request(
         "textDocument/inlayHint",

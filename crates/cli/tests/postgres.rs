@@ -672,6 +672,66 @@ fn the_catalog_describes_tables_keys_and_comments() {
 }
 
 #[test]
+fn the_editor_completes_from_the_real_schema() {
+    use serde_json::json;
+    let Some(db) = Database::new("t_editor") else {
+        return;
+    };
+    let s = &db.schema;
+    db.write(&format!(
+        "create table {s}.authors (id int primary key, full_name text)"
+    ));
+    db.write(&format!(
+        "create table {s}.books (id int primary key, author_id int references {s}.authors, title text)"
+    ));
+    wait_for_catalog(&db, |catalog| {
+        catalog
+            .relations
+            .iter()
+            .any(|r| r.schema == *s && r.name == "books")
+    });
+
+    let mut editor = common::LanguageClient::start(&db.sandbox);
+    editor.request("initialize", json!({"capabilities": {}}));
+    editor.notify("initialized", json!({}));
+    let uri = format!(
+        "file://{}",
+        db.file.display().to_string().replace(' ', "%20")
+    );
+    // `é` and the emoji check that columns are counted in UTF-16 units.
+    let line = format!("select 'é😀', b.ti from {s}.books b join ");
+    editor.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": uri, "languageId": "postgresql", "version": 1,
+            "text": format!("-- zed-db: source=pg\n{line}")}}),
+    );
+    let mut complete = |character: usize| {
+        let reply = editor.request(
+            "textDocument/completion",
+            json!({"textDocument": {"uri": uri}, "position": {"line": 1, "character": character}}),
+        );
+        reply["items"].as_array().unwrap().clone()
+    };
+    let units = |text: &str| text.encode_utf16().count();
+
+    let after_ti = units(&line[..line.find("b.ti").unwrap() + 4]);
+    let columns = complete(after_ti);
+    assert_eq!(columns[0]["label"], "title", "{columns:?}");
+    assert_eq!(columns[0]["detail"], "text · books");
+    assert_eq!(
+        columns[0]["textEdit"]["range"]["start"]["character"],
+        after_ti - 2
+    );
+
+    let joins = complete(units(&line));
+    assert_eq!(
+        joins[0]["textEdit"]["newText"],
+        format!("{s}.authors a ON a.id = b.author_id"),
+        "{joins:?}"
+    );
+}
+
+#[test]
 fn tls_modes() {
     let Some(db) = Database::new("t_tls") else {
         return;

@@ -1,16 +1,17 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use tokio::sync::RwLock;
 use tower_lsp_server::{Client, LanguageServer, LspService, Server, jsonrpc, ls_types::*};
 use zed_db_client_core::Client as DaemonClient;
-use zed_db_proto::{ClientKind, Dialect, paths::Paths};
+use zed_db_proto::{Catalog, ClientKind, Dialect, paths::Paths};
 
-use crate::probes;
+use crate::{position, probes, schema};
 
 struct Document {
     dialect: Dialect,
     /// Length of line 0 in UTF-16 units, the LSP position encoding.
     first_line_len: u32,
+    text: Arc<str>,
 }
 
 impl Document {
@@ -19,6 +20,7 @@ impl Document {
         Self {
             dialect,
             first_line_len: u32::try_from(first_line.encode_utf16().count()).unwrap_or(u32::MAX),
+            text: text.into(),
         }
     }
 }
@@ -28,6 +30,55 @@ struct Backend {
     paths: Paths,
     documents: RwLock<HashMap<Uri, Document>>,
     daemon_status: Arc<RwLock<String>>,
+    workspace: RwLock<Option<PathBuf>>,
+    catalogs: schema::Catalogs,
+    /// The last reason completion had no schema, to log each only once.
+    schema_problem: RwLock<Option<String>>,
+}
+
+fn item_kind(kind: zed_db_sql_assist::Kind) -> CompletionItemKind {
+    use zed_db_sql_assist::Kind;
+    match kind {
+        Kind::Join => CompletionItemKind::SNIPPET,
+        Kind::Column => CompletionItemKind::FIELD,
+        Kind::Alias => CompletionItemKind::VARIABLE,
+        Kind::With | Kind::Table => CompletionItemKind::CLASS,
+        Kind::View => CompletionItemKind::INTERFACE,
+        Kind::Schema => CompletionItemKind::MODULE,
+        Kind::Function => CompletionItemKind::FUNCTION,
+        Kind::Keyword => CompletionItemKind::KEYWORD,
+    }
+}
+
+impl Backend {
+    async fn catalog(&self, uri: &Uri, text: &str) -> Option<Arc<Catalog>> {
+        let file = uri.to_file_path()?;
+        let workspace = self.workspace.read().await.clone();
+        let (catalog, problem) = match schema::key_for(&file, text, workspace.as_deref()) {
+            Err(problem) => (None, Some(problem)),
+            Ok(key) => match self.catalogs.get(&self.paths, &key).await {
+                Some(catalog) => (Some(catalog), None),
+                None => (
+                    None,
+                    Some(
+                        "the schema is not loaded yet: run a statement with ▶, \
+                         or run `zed-db schema`"
+                            .to_owned(),
+                    ),
+                ),
+            },
+        };
+        let mut last = self.schema_problem.write().await;
+        if *last != problem {
+            if let Some(problem) = &problem {
+                self.client
+                    .log_message(MessageType::WARNING, format!("completion: {problem}"))
+                    .await;
+            }
+            *last = problem;
+        }
+        catalog
+    }
 }
 
 /// Serves the language server protocol on stdin/stdout.
@@ -37,6 +88,9 @@ pub async fn run(paths: Paths) {
         paths,
         documents: RwLock::default(),
         daemon_status: Arc::new(RwLock::new("○ database daemon starting".into())),
+        workspace: RwLock::default(),
+        catalogs: schema::Catalogs::default(),
+        schema_problem: RwLock::default(),
     });
     Server::new(tokio::io::stdin(), tokio::io::stdout(), socket)
         .serve(service)
@@ -44,7 +98,15 @@ pub async fn run(paths: Paths) {
 }
 
 impl LanguageServer for Backend {
-    async fn initialize(&self, _: InitializeParams) -> jsonrpc::Result<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> jsonrpc::Result<InitializeResult> {
+        #[allow(deprecated)] // `root_uri` is the fallback for older clients.
+        let root = params
+            .workspace_folders
+            .and_then(|folders| folders.into_iter().next())
+            .map(|folder| folder.uri)
+            .or(params.root_uri);
+        *self.workspace.write().await =
+            root.and_then(|uri| uri.to_file_path().map(|path| path.into_owned()));
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "database-tools".into(),
@@ -54,7 +116,10 @@ impl LanguageServer for Backend {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
                 )),
-                completion_provider: Some(CompletionOptions::default()),
+                completion_provider: Some(CompletionOptions {
+                    trigger_characters: Some(vec![".".into()]),
+                    ..Default::default()
+                }),
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
@@ -140,19 +205,56 @@ impl LanguageServer for Backend {
         &self,
         params: CompletionParams,
     ) -> jsonrpc::Result<Option<CompletionResponse>> {
-        let uri = params.text_document_position.text_document.uri;
-        let Some(dialect) = self.documents.read().await.get(&uri).map(|d| d.dialect) else {
+        let at = params.text_document_position;
+        let Some((dialect, text)) = self
+            .documents
+            .read()
+            .await
+            .get(&at.text_document.uri)
+            .map(|document| (document.dialect, Arc::clone(&document.text)))
+        else {
             return Ok(None);
         };
-        let items = zed_db_sql_assist::keywords(dialect)
-            .map(|keyword| CompletionItem {
-                label: keyword.into(),
-                kind: Some(CompletionItemKind::KEYWORD),
-                detail: Some("keyword".into()),
+        let catalog = if dialect == Dialect::Postgres {
+            self.catalog(&at.text_document.uri, &text).await
+        } else {
+            None
+        };
+        let offset = position::offset(&text, at.position);
+        let completion = zed_db_sql_assist::complete(&text, offset, dialect, catalog.as_deref());
+        let replace = Range::new(
+            position::position(&text, completion.replace.start),
+            position::position(&text, completion.replace.end),
+        );
+        let quoted = text[completion.replace.clone()].starts_with('"');
+        let items = completion
+            .items
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| CompletionItem {
+                // The editor filters against this using the replaced text.
+                filter_text: Some(if quoted {
+                    format!("\"{}\"", item.label)
+                } else {
+                    item.label.clone()
+                }),
+                label: item.label,
+                kind: Some(item_kind(item.kind)),
+                detail: Some(item.detail),
+                documentation: item.documentation.map(Documentation::String),
+                // Keeps the engine's order.
+                sort_text: Some(format!("{index:04}")),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
+                    replace,
+                    item.insert,
+                ))),
                 ..Default::default()
             })
             .collect();
-        Ok(Some(CompletionResponse::Array(items)))
+        Ok(Some(CompletionResponse::List(CompletionList {
+            is_incomplete: completion.incomplete,
+            items,
+        })))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> jsonrpc::Result<Option<Vec<InlayHint>>> {

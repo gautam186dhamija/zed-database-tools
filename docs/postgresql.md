@@ -1,7 +1,7 @@
 # Using PostgreSQL
 
 What works today: running one statement at a time from a `.pgsql` file with ▶, in Zed's task terminal.
-Completion from your schema, an explorer, a results grid, SSH tunnels and the system keyring are **not built yet**.
+Table and column [completion](#5-completion) works too. An explorer, a results grid, SSH tunnels and the system keyring are **not built yet**.
 
 ## 1. Define a data source
 In your Zed settings (`zed: open settings file`):
@@ -79,3 +79,21 @@ and each mode has its own session, so a read-write transaction on such a source 
 
 How it is enforced, and what it does not cover: [ADR-003](adr/003-read-only-enforcement.md).
 For a guarantee, connect with a database user that has only the rights you want used.
+
+## 5. Completion
+Completion offers tables, columns, aliases, schemas, functions, joins along foreign keys and `ON` conditions.
+
+**Where the schema comes from.** The editor never connects to your database. The daemon loads the schema
+after your first successful ▶ for a source, reloads it after statements that change it
+(once any transaction ends), and keeps a copy on disk. To load or reload it without running anything:
+
+```bash
+zed-db schema --source local
+```
+Run that after changes made by other tools. If completion shows only keywords, the reason is in
+**dev: open language server logs → Database Tools**.
+
+**Limits.** Columns of `WITH` queries and subqueries are not offered. Table names inside a subquery are
+also visible outside it. Schema completion is PostgreSQL only.
+
+The cached copy holds names, types and comments (no rows), in a file only your user can read, under `catalog/` next to the daemon log.

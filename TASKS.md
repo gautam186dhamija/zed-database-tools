@@ -114,8 +114,10 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 ### Epic E5 · LSP (M2)
 - [~] **E5-01 · LSP skeleton, doc store, DocumentMirror sync to daemon** · 2d · P0-06, E1-03
   **Status:** Language server starts the daemon and offers keyword completion (Phase 0). **Missing:** document sync to the daemon.
-- [ ] **E5-02 · Attachment: header comment, globs, "Attach data source…" / "Switch schema…" code actions** · 2d · E5-01 — AC: C02, D18.
-- [ ] **E5-03 · Completion provider** · 1d · E4-06, E5-02
+- [~] **E5-02 · Attachment: header comment, globs, "Attach data source…" / "Switch schema…" code actions** · 2d · E5-01 — AC: C02, D18.
+  **Status:** The header comment and default source choose the catalog. **Missing:** glob rules, "Attach data source…" and "Switch schema…" actions.
+- [~] **E5-03 · Completion provider** · 1d · E4-06, E5-02
+  **Status:** PostgreSQL completion in the editor, tested against a real database through the language server. **Missing:** MySQL and Oracle; a check inside Zed.
 - [ ] **E5-04 · Hover** · 1d · E4-07 — AC: B12, D08.
 - [ ] **E5-05 · Go to definition → DDL file** · 1d · E4-07, E3-05 — AC: B15.
 - [ ] **E5-06 · Workspace symbols (go to object across sources)** · 1d · E3-04 — AC: B13, B22.

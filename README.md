@@ -13,7 +13,7 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 | 5 | [docs/05-lld.md](docs/05-lld.md) | Low-level design: crates, protocol, drivers, LSP features, TUI, algorithms |
 | 6 | [docs/06-read-only-and-agent-native.md](docs/06-read-only-and-agent-native.md) | Read-only connections (enforced 2 layers) and the agent-native design (MCP, policies, masking, approvals) |
 | 7 | [docs/adr/](docs/adr/) | Architecture decision records. [ADR-001](docs/adr/001-tui-for-results-and-explorer.md) explains why a TUI for now |
-| 8 | [docs/phase-0-checklist.md](docs/phase-0-checklist.md) | Manual checks to run in Zed |
+| 8 | [docs/testing-guide.md](docs/testing-guide.md), [phase-0-checklist](docs/phase-0-checklist.md) | Manual checks to run in Zed |
 | 9 | [TASKS.md](TASKS.md) | Backlog: epics → tasks with IDs, estimates, dependencies, acceptance criteria |
 
 ## Key decisions (TL;DR)
@@ -45,7 +45,7 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 ## Development
 
 Current state: **Phase 1, in progress**. ▶ runs a statement on **PostgreSQL** and shows the result in Zed's terminal,
-with read-only mode. See [Using PostgreSQL](docs/postgresql.md). MySQL and Oracle cannot run statements yet.
+with read-only mode and table and column completion. See [Using PostgreSQL](docs/postgresql.md). MySQL and Oracle cannot run statements yet.
 
 Needs Rust 1.89+ installed through `rustup`, with the `wasm32-wasip2` target.
 
