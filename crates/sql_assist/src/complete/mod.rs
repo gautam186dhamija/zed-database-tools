@@ -6,6 +6,7 @@ mod names;
 #[cfg(test)]
 mod tests;
 
+pub use names::quote as quote_identifier;
 use std::{collections::HashMap, ops::Range};
 
 use zed_db_proto::{Catalog, Dialect, ForeignKey, Relation, RelationKind};

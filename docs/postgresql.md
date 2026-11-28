@@ -1,7 +1,7 @@
 # Using PostgreSQL
 
 What works today: running one statement at a time from a `.pgsql` file with ▶, in Zed's task terminal.
-Table and column [completion](#5-completion) and a [results grid](#6-results-grid) work too. An explorer, SSH tunnels and the system keyring are **not built yet**.
+Table and column [completion](#5-completion), a [results grid](#6-results-grid) and an [explorer](#7-explorer) work too. SSH tunnels and the system keyring are **not built yet**.
 
 ## 1. Define a data source
 In your Zed settings (`zed: open settings file`):
@@ -118,3 +118,20 @@ Copying asks the terminal to set the clipboard. Exported file names are relative
 started in. Sorting and search work on the rows kept by the daemon (up to 100,000); they do not query the
 database again. Results live in memory only and disappear when the daemon exits (after 10 idle minutes;
 an open grid keeps it running).
+
+## 7. Explorer
+Press `b` in the grid to switch between results and the explorer. It lists the data sources that apply to the
+folder the grid started in. Give a source `"group": "Name"` to file it in a folder.
+
+| Key | Action |
+|-----|--------|
+| arrows or `hjkl` · `space` | Move, open and close · toggle |
+| `r` | Load or reload the source's schema (asks for a password if needed) |
+| `enter` | On a table or view: show its first 500 rows, **read-only**. On an index, constraint or trigger: show its definition |
+| `/` · `esc` | Search loaded names · clear |
+| `.` | Show or hide system schemas |
+| `y` | Copy the qualified name |
+| `S` `I` `U` | Copy a `SELECT`, `INSERT` or `UPDATE` for the table, with `:name` placeholders |
+
+A source defined by a project must first be approved: run `zed-db schema --source NAME` in a terminal.
+A typed password is kept in the grid's memory until it closes. The daemon also keeps it while its session is open.

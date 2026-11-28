@@ -10,9 +10,12 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 use zed_db_client_core::safe_text::{block, line};
+use zed_db_proto::ResultInfo;
 
 use crate::{
-    app::{App, Overlay, Tab},
+    EXPLORER_PATH,
+    app::{App, Overlay, Tab, View},
+    explorer::{Explorer, Target},
     export::Format,
     grid::{Grid, is_numeric, prefix},
 };
@@ -60,7 +63,19 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.page_rows = usize::from(body.height).saturating_sub(2).max(1);
     frame.render_widget(Paragraph::new(tab_bar(app)), tabs);
     let page_rows = app.page_rows;
-    match app.tabs.get_mut(app.active) {
+    let shown = match app.view {
+        View::Results => app.tabs.get_mut(app.active),
+        View::Explorer => {
+            let title = Line::styled("Explorer · b returns to results", dim());
+            frame.render_widget(Paragraph::new(title), header);
+            let lines = tree(&mut app.explorer, usize::from(body.height));
+            frame.render_widget(Paragraph::new(lines), body);
+            frame.render_widget(Paragraph::new(status_line(app)), status);
+            draw_overlay(frame, app, body);
+            return;
+        }
+    };
+    match shown {
         Some(tab) => {
             frame.render_widget(Paragraph::new(summary(tab)), header);
             let lines = table(&mut tab.grid, usize::from(body.width), page_rows);
@@ -79,16 +94,54 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_overlay(frame, app, body);
 }
 
+fn tree(explorer: &mut Explorer, height: usize) -> Vec<Line<'static>> {
+    let height = height.max(1);
+    explorer.top = explorer.top.clamp(
+        (explorer.cursor + 1).saturating_sub(height),
+        explorer.cursor,
+    );
+    if explorer.nodes.is_empty() {
+        let why = if explorer.filter.is_empty() {
+            "No data sources. Add them under lsp.database-tools.settings.data_sources."
+        } else {
+            "Nothing loaded matches the search."
+        };
+        return vec![Line::styled(why, dim())];
+    }
+    let shown = explorer.nodes.iter().enumerate().skip(explorer.top);
+    shown
+        .take(height)
+        .map(|(index, node)| {
+            let marker = match (node.expandable, node.expanded) {
+                (true, true) => "▾ ",
+                (true, false) => "▸ ",
+                _ => "  ",
+            };
+            let mut style = match node.target {
+                Target::Source(_) => Style::new().add_modifier(Modifier::BOLD),
+                Target::Folder | Target::Group => dim(),
+                _ => Style::new(),
+            };
+            if index == explorer.cursor {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            Line::from(vec![
+                Span::raw("  ".repeat(node.depth)),
+                Span::styled(marker, dim()),
+                Span::styled(line(&node.label), style),
+                Span::styled(format!("  {}", line(prefix(&node.detail, 300))), dim()),
+            ])
+        })
+        .collect()
+}
+
 fn tab_bar(app: &App) -> Line<'static> {
     let mut spans = Vec::new();
     for (index, tab) in app.tabs.iter().enumerate() {
-        let file = std::path::Path::new(&tab.grid.info.path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let file = tab_name(&tab.grid.info);
         let pin = if tab.pinned { "● " } else { "" };
         let label = format!(" {pin}{} ", line(&file));
-        let style = if index == app.active {
+        let style = if index == app.active && app.view == View::Results {
             accent().add_modifier(Modifier::UNDERLINED)
         } else {
             dim()
@@ -98,6 +151,23 @@ fn tab_bar(app: &App) -> Line<'static> {
     // Keep the active tab on screen when there are many.
     let first = app.active.saturating_sub(3).min(spans.len());
     Line::from(spans.split_off(first))
+}
+
+/// A file's name, or for a table opened from the explorer, the table's.
+fn tab_name(info: &ResultInfo) -> String {
+    if info.path == EXPLORER_PATH {
+        let table = info
+            .statement
+            .strip_prefix("SELECT * FROM ")
+            .and_then(|rest| rest.rsplit_once(" LIMIT "));
+        if let Some((table, _)) = table {
+            return table.to_owned();
+        }
+    }
+    std::path::Path::new(&info.path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn summary(tab: &Tab) -> Line<'static> {
@@ -208,6 +278,10 @@ fn table(grid: &mut Grid, width: usize, height: usize) -> Vec<Line<'static>> {
 }
 
 fn status_line(app: &App) -> Line<'static> {
+    if let Some(Overlay::ExplorerSearch { .. }) = app.overlay {
+        let search = line(&app.explorer.filter);
+        return Line::from(format!("search: {search}▏  enter keeps · esc cancels"));
+    }
     if let Some(Overlay::Search { .. }) = app.overlay {
         let search = app.tab().map_or("", |tab| &tab.grid.search);
         return Line::from(format!(
@@ -223,6 +297,15 @@ fn status_line(app: &App) -> Line<'static> {
     }
     if let Some(message) = &app.message {
         return Line::styled(line(message), accent());
+    }
+    if app.view == View::Explorer {
+        let mut hint = "enter open · space expand · r load · / search · y copy name · \
+                        S I U copy SQL · . system schemas · ? help"
+            .to_owned();
+        if app.explorer.truncated {
+            hint = format!("too many to list: search to narrow down · {hint}");
+        }
+        return Line::styled(hint, dim());
     }
     let Some(tab) = app.tab() else {
         return Line::styled("? help · q quit", dim());
@@ -276,6 +359,18 @@ v or enter        view the whole value
 t                 view the row as a record
 y / Y             copy / copy as…
 ctrl-e            export the rows shown to a file
+b                 explorer / results
+q                 quit";
+
+const EXPLORER_HELP: &str = "\
+arrows, hjkl      move, open and close
+enter             open a table's rows (read-only), or open a node
+r                 load or reload the source's schema
+/                 search names (esc clears)
+.                 show or hide system schemas
+y                 copy the qualified name
+S / I / U         copy a SELECT, INSERT or UPDATE for the table
+b                 back to results
 q                 quit";
 
 fn centred(area: Rect, width: u16, height: u16) -> Rect {
@@ -302,13 +397,32 @@ fn draw_overlay(frame: &mut Frame, app: &App, body: Rect) {
     let large = centred(body, body.width.saturating_sub(4).max(20), body.height);
     match &app.overlay {
         Some(Overlay::Help) => {
+            let help = match app.view {
+                View::Results => HELP,
+                View::Explorer => EXPLORER_HELP,
+            };
             popup(
                 frame,
-                centred(body, 70, 15),
+                centred(body, 70, 17),
                 " Keys ".into(),
-                HELP.into(),
+                help.into(),
                 0,
             );
+        }
+        Some(Overlay::Password { job, input }) => {
+            let masked = "•".repeat(input.chars().count());
+            let text =
+                format!("{masked}▏\n\nenter connects · esc cancels\nKept only while this runs.");
+            let title = format!(" Password for {} ", line(&job.source));
+            popup(frame, centred(body, 50, 6), title, text, 0);
+        }
+        Some(Overlay::Text {
+            title,
+            text,
+            scroll,
+        }) => {
+            let title = format!(" {} · y copies ", line(title));
+            popup(frame, large, title, block(text), *scroll);
         }
         Some(Overlay::CopyAs | Overlay::ExportAs) => {
             let title = if app.overlay == Some(Overlay::CopyAs) {

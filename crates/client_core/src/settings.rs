@@ -72,6 +72,10 @@ pub struct DataSource {
     /// `"prod"` makes read-only the default.
     pub color: Option<String>,
     pub connect_timeout_secs: Option<u32>,
+    /// A folder in the explorer. Left out of project approval when unset, so
+    /// adding the field did not ask for approvals again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 fn default_host() -> String {

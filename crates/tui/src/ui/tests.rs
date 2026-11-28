@@ -261,6 +261,246 @@ fn numbers_are_not_cut_even_when_they_grow_later() {
     assert!(screen(&mut app).contains("999000000"));
 }
 
+mod explorer {
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use zed_db_client_core::settings::{Origin, Settings};
+    use zed_db_proto::{
+        Catalog, CatalogColumn, ObjectKind, Relation, RelationKind, SchemaObject, TablePart,
+        TablePartKind,
+    };
+
+    use super::*;
+    use crate::app::{Job, JobKind, JobOutcome, Overlay, View};
+
+    fn column(name: &str, primary_key: bool) -> CatalogColumn {
+        CatalogColumn {
+            name: name.into(),
+            type_name: "integer".into(),
+            nullable: !primary_key,
+            primary_key,
+            comment: None,
+        }
+    }
+
+    fn table(schema: &str, name: &str) -> Relation {
+        Relation {
+            schema: schema.into(),
+            name: name.into(),
+            kind: RelationKind::Table,
+            columns: vec![column("id", true), column("Total", false)],
+            foreign_keys: Vec::new(),
+            parts: vec![TablePart {
+                kind: TablePartKind::Index,
+                name: format!("{name}_idx"),
+                definition: format!("CREATE INDEX {name}_idx ON {name} (id)\u{1b}[2J"),
+            }],
+            comment: None,
+        }
+    }
+
+    fn open_explorer() -> App {
+        let mut settings = Settings::default();
+        for (name, definition) in [
+            ("local", json!({"driver": "postgres", "user": "u"})),
+            (
+                "shop",
+                json!({"driver": "postgres", "user": "u", "group": "Work"}),
+            ),
+            ("legacy", json!({"driver": "mysql", "user": "u"})),
+        ] {
+            let definition = serde_json::from_value(definition).unwrap();
+            settings
+                .sources
+                .insert(name.into(), (definition, Origin::User));
+        }
+        let mut app = App::default();
+        assert_eq!(keys(&mut app, "b"), Some(Effect::ReadSettings));
+        app.explorer.set_sources(&settings);
+        let local = app
+            .explorer
+            .sources
+            .iter_mut()
+            .find(|s| s.name == "local")
+            .unwrap();
+        local.catalog = Some(Arc::new(Catalog {
+            search_path: vec!["public".into()],
+            schemas: vec!["pg_catalog".into(), "empty".into(), "public".into()],
+            relations: vec![
+                table("pg_catalog", "pg_class"),
+                table("public", "customers"),
+                table("public", "Orders"),
+            ],
+            functions: Vec::new(),
+            objects: vec![SchemaObject {
+                schema: "public".into(),
+                name: "mood".into(),
+                kind: ObjectKind::Type,
+                detail: "enum: sad, ok".into(),
+            }],
+        }));
+        app.explorer.rebuild();
+        app
+    }
+
+    fn labels(app: &App) -> Vec<String> {
+        app.explorer
+            .nodes
+            .iter()
+            .map(|node| format!("{}{}", "  ".repeat(node.depth), node.label))
+            .collect()
+    }
+
+    /// Moves to the first node with this label.
+    fn go(app: &mut App, label: &str) {
+        let at = app.explorer.nodes.iter().position(|n| n.label == label);
+        app.explorer
+            .move_to(at.unwrap_or_else(|| panic!("no {label}: {:?}", labels(app))));
+    }
+
+    #[test]
+    fn groups_sources_and_hides_what_is_empty() {
+        let mut app = open_explorer();
+        assert_eq!(labels(&app), ["Work", "  shop", "legacy", "local"]);
+        go(&mut app, "local");
+        press(&mut app, KeyCode::Right);
+        assert_eq!(labels(&app)[4..], ["  empty", "  public"]);
+        go(&mut app, "public");
+        press(&mut app, KeyCode::Right);
+        go(&mut app, "tables");
+        press(&mut app, KeyCode::Right);
+        let shown = screen(&mut app);
+        assert!(shown.contains("▾ tables  2"), "{shown}");
+        assert!(shown.contains("customers") && shown.contains("▸ types  1"));
+        assert!(!shown.contains("views"), "empty folders are left out");
+        assert!(!shown.contains("pg_catalog"));
+        keys(&mut app, ".");
+        assert!(screen(&mut app).contains("pg_catalog"));
+        // Left goes to the parent, then closes it.
+        go(&mut app, "customers");
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.explorer.current().unwrap().label, "tables");
+        press(&mut app, KeyCode::Left);
+        assert!(!labels(&app).iter().any(|l| l.trim() == "customers"));
+        go(&mut app, "Work");
+        press(&mut app, KeyCode::Left);
+        assert!(!labels(&app).iter().any(|l| l.trim() == "shop"));
+    }
+
+    #[test]
+    fn search_finds_loaded_names_and_escape_restores() {
+        let mut app = open_explorer();
+        keys(&mut app, "/ord");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            labels(&app),
+            [
+                "Work",
+                "  shop",
+                "legacy",
+                "local",
+                "  public",
+                "    tables",
+                "      Orders"
+            ]
+        );
+        assert_eq!(app.explorer.current().unwrap().label, "Orders");
+        let Some(Effect::Copy { text, .. }) = keys(&mut app, "y") else {
+            panic!("expected a copy");
+        };
+        assert_eq!(text, "public.\"Orders\"");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(labels(&app).len(), 4);
+    }
+
+    #[test]
+    fn copies_statements_shows_definitions_and_opens_tables() {
+        let mut app = open_explorer();
+        keys(&mut app, "/orders");
+        press(&mut app, KeyCode::Enter);
+        for (key, wanted) in [
+            ("S", "SELECT id, \"Total\"\nFROM public.\"Orders\";\n"),
+            (
+                "I",
+                "INSERT INTO public.\"Orders\" (id, \"Total\")\nVALUES (:id, :\"Total\");\n",
+            ),
+            (
+                "U",
+                "UPDATE public.\"Orders\"\nSET \"Total\" = :\"Total\"\nWHERE id = :id;\n",
+            ),
+        ] {
+            let Some(Effect::Copy { text, .. }) = keys(&mut app, key) else {
+                panic!("expected a copy");
+            };
+            assert_eq!(text, wanted);
+        }
+        press(&mut app, KeyCode::Right);
+        go(&mut app, "indexes");
+        press(&mut app, KeyCode::Right);
+        go(&mut app, "Orders_idx");
+        press(&mut app, KeyCode::Enter);
+        let shown = screen(&mut app);
+        assert!(shown.contains("CREATE INDEX"), "{shown}");
+        assert!(!shown.contains('\u{1b}'));
+        press(&mut app, KeyCode::Esc);
+
+        go(&mut app, "Orders");
+        let job = Job {
+            source: "local".into(),
+            kind: JobKind::Open {
+                schema: "public".into(),
+                table: "Orders".into(),
+            },
+        };
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            Some(Effect::Start(job.clone()))
+        );
+        assert!(screen(&mut app).contains("working…"));
+        assert_eq!(press(&mut app, KeyCode::Enter), None, "one job at a time");
+
+        // A password is asked for, hidden, and sent with a second try.
+        app.finished(job.clone(), JobOutcome::PasswordNeeded);
+        keys(&mut app, "secret");
+        let shown = screen(&mut app);
+        assert!(
+            shown.contains("••••••") && !shown.contains("secret"),
+            "{shown}"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            Some(Effect::Start(job.clone()))
+        );
+        assert!(app.passwords.contains_key("local"));
+        // A wrong password is forgotten.
+        app.finished(job.clone(), JobOutcome::PasswordNeeded);
+        assert!(app.passwords.is_empty());
+        assert!(matches!(app.overlay, Some(Overlay::Password { .. })));
+        press(&mut app, KeyCode::Esc);
+        app.finished(job, JobOutcome::Opened);
+        assert_eq!(app.view, View::Results);
+    }
+
+    #[test]
+    fn only_postgres_can_be_loaded_and_nothing_panics_when_empty() {
+        let mut app = open_explorer();
+        go(&mut app, "legacy");
+        assert_eq!(keys(&mut app, "r"), None);
+        assert!(screen(&mut app).contains("only PostgreSQL"));
+        keys(&mut app, "/nothing at all");
+        press(&mut app, KeyCode::Enter);
+        app.explorer.sources.clear();
+        app.explorer.rebuild();
+        for key in ["j", "k", "l", "h", " ", "r", "y", "S"] {
+            keys(&mut app, key);
+        }
+        press(&mut app, KeyCode::Enter);
+        screen_of(&mut app, 5, 3);
+        assert!(screen(&mut app).contains("No data sources") || !app.explorer.filter.is_empty());
+    }
+}
+
 #[test]
 fn only_theme_colours_are_used() {
     let source = include_str!("../ui.rs");

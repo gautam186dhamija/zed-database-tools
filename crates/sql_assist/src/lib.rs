@@ -11,6 +11,6 @@ mod lexer;
 mod splitter;
 
 pub use classify::{Classification, classify};
-pub use complete::{Completion, Item, Kind, complete};
+pub use complete::{Completion, Item, Kind, complete, quote_identifier};
 pub use keywords::keywords;
 pub use splitter::{split, statement_at};

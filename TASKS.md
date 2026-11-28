@@ -163,8 +163,10 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [x] **E7-09 · Record view** · 1d · E7-02 — AC: E10.
   **Status:** Record view.
 - [ ] **E7-10 · Output, Plan, History, Sessions tabs** · 3d · E6-05..07 — AC: C09, C11, C13, H01.
-- [ ] **E7-11 · Explorer (tree, filter, kinds, groups, actions)** · 4d · E3-04 — AC: B01–B09, B14, B16, A25.
-- [ ] **E7-12 · Drop/truncate with confirmation; SQL generator** · 1d · E7-11 — AC: F04 (P1 part), F07.
+- [~] **E7-11 · Explorer (tree, filter, kinds, groups, actions)** · 4d · E3-04 — AC: B01–B09, B14, B16, A25.
+  **Status:** Groups, sources, schemas, tables, views, materialized views, foreign tables, columns, keys and constraints, indexes, triggers, functions, procedures, sequences, types, extensions; search; hidden system schemas and empty folders; copy names; open a table read-only. **Missing:** choosing which kinds to show, a pinned side column, connection status dots, users and roles, MySQL and Oracle objects, opening a table from the editor.
+- [~] **E7-12 · Drop/truncate with confirmation; SQL generator** · 1d · E7-11 — AC: F04 (P1 part), F07.
+  **Status:** Copying SELECT, INSERT and UPDATE for a table. **Missing:** drop and truncate (they need confirmed writes, E6-12).
 - [~] **E7-13 · Export to file (CSV/TSV/JSON/SQL/MD) with progress & cancel** · 2d · E6-03 — AC: E17.
   **Status:** Exports the rows and columns shown to a new file (never replaces one). **Missing:** progress and cancel, exporting rows beyond those kept.
 - [ ] **E7-14 · `zed-db source add` wizard (comment-preserving JSONC write)** · 3d · E7-01 — AC: A02, A04.

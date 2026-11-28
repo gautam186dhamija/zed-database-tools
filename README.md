@@ -45,7 +45,7 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 ## Development
 
 Current state: **Phase 1, in progress**. ▶ runs a statement on **PostgreSQL** and shows the result in Zed's terminal,
-with read-only mode, table and column completion and a results grid. See [Using PostgreSQL](docs/postgresql.md). MySQL and Oracle cannot run statements yet.
+with read-only mode, table and column completion, a results grid and a schema explorer. See [Using PostgreSQL](docs/postgresql.md). MySQL and Oracle cannot run statements yet.
 
 Needs Rust 1.89+ installed through `rustup`, with the `wasm32-wasip2` target.
 

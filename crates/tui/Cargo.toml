@@ -17,6 +17,7 @@ tokio.workspace = true
 unicode-width = "0.2.3"
 zed-db-client-core.workspace = true
 zed-db-proto.workspace = true
+zed-db-sql-assist.workspace = true
 
 [lints]
 workspace = true

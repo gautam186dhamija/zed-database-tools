@@ -3073,6 +3073,7 @@ dependencies = [
  "unicode-width",
  "zed-db-client-core",
  "zed-db-proto",
+ "zed-db-sql-assist",
 ]
 
 [[package]]

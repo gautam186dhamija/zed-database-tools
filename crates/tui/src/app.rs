@@ -1,9 +1,12 @@
 //! The state of the whole screen and what each key does.
 
+use std::collections::HashMap;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use zed_db_proto::{ResultInfo, RowPage};
+use zed_db_proto::{ResultInfo, RowPage, Secret};
 
 use crate::{
+    explorer::{self, Explorer, Target, Template},
     export::{self, Format},
     grid::Grid,
 };
@@ -45,6 +48,49 @@ pub enum Overlay {
     Search {
         before: String,
     },
+    /// Text to read, such as the definition of an index.
+    Text {
+        title: String,
+        text: String,
+        scroll: u16,
+    },
+    ExplorerSearch {
+        before: String,
+    },
+    Password {
+        job: Job,
+        input: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    #[default]
+    Results,
+    Explorer,
+}
+
+/// Something that talks to a database, run without blocking the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub source: String,
+    pub kind: JobKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobKind {
+    /// Reload the source's catalog.
+    Load,
+    /// Read a table's first rows.
+    Open { schema: String, table: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobOutcome {
+    Loaded { relations: u64 },
+    Opened,
+    PasswordNeeded,
+    Failed(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,6 +105,9 @@ pub enum Effect {
         content: String,
         what: String,
     },
+    Start(Job),
+    /// The explorer was opened; the settings may have changed.
+    ReadSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +123,10 @@ pub struct App {
     pub overlay: Option<Overlay>,
     pub message: Option<String>,
     pub connected: bool,
+    pub view: View,
+    pub explorer: Explorer,
+    /// Typed passwords, kept only while the grid runs.
+    pub passwords: HashMap<String, Secret>,
     /// Rows the grid showed when last drawn, for paging.
     pub page_rows: usize,
     /// The daemon and newest result seen, so closed tabs stay closed.
@@ -88,6 +141,9 @@ impl Default for App {
             overlay: None,
             message: None,
             connected: false,
+            view: View::default(),
+            explorer: Explorer::default(),
+            passwords: HashMap::new(),
             page_rows: 10,
             seen: (0, 0),
         }
@@ -211,6 +267,15 @@ impl App {
         match key.code {
             KeyCode::Char('q') => return Some(Effect::Quit),
             KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
+            KeyCode::Char('b') => {
+                if self.view == View::Explorer {
+                    self.view = View::Results;
+                } else {
+                    self.view = View::Explorer;
+                    return Some(Effect::ReadSettings);
+                }
+            }
+            _ if self.view == View::Explorer => return self.explorer_key(key),
             KeyCode::Tab if !self.tabs.is_empty() => {
                 self.active = (self.active + 1) % self.tabs.len();
             }
@@ -220,6 +285,165 @@ impl App {
             _ => return self.grid_key(key, control),
         }
         None
+    }
+
+    fn explorer_key(&mut self, key: KeyEvent) -> Option<Effect> {
+        let page = self.page_rows.max(1);
+        let explorer = &mut self.explorer;
+        let cursor = explorer.cursor;
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => explorer.move_to(cursor.saturating_sub(1)),
+            KeyCode::Down | KeyCode::Char('j') => explorer.move_to(cursor + 1),
+            KeyCode::PageUp => explorer.move_to(cursor.saturating_sub(page)),
+            KeyCode::PageDown => explorer.move_to(cursor + page),
+            KeyCode::Char('g') | KeyCode::Home => explorer.move_to(0),
+            KeyCode::Char('G') | KeyCode::End => explorer.move_to(usize::MAX),
+            KeyCode::Right | KeyCode::Char('l') => {
+                if explorer.current()?.target != Target::Group {
+                    explorer.expand();
+                } else if !explorer.current()?.expanded {
+                    explorer.toggle_group();
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') => {
+                let node = explorer.current()?;
+                if node.target == Target::Group && node.expanded {
+                    explorer.toggle_group();
+                } else {
+                    explorer.collapse();
+                }
+            }
+            KeyCode::Char(' ') => match explorer.current()?.target {
+                Target::Group => explorer.toggle_group(),
+                _ => explorer.toggle(),
+            },
+            KeyCode::Enter => match explorer.current()?.target.clone() {
+                Target::Group => explorer.toggle_group(),
+                Target::Relation {
+                    source,
+                    schema,
+                    name,
+                } => {
+                    let source = explorer.sources.get(source)?.name.clone();
+                    return self.start(Job {
+                        source,
+                        kind: JobKind::Open {
+                            schema,
+                            table: name,
+                        },
+                    });
+                }
+                Target::Definition(text) => {
+                    let title = explorer.current()?.label.clone();
+                    self.overlay = Some(Overlay::Text {
+                        title,
+                        text,
+                        scroll: 0,
+                    });
+                }
+                _ => explorer.toggle(),
+            },
+            KeyCode::Char('r') => {
+                let source = explorer.sources.get(explorer.current_source()?)?;
+                if source.key().is_none() {
+                    self.message = Some("only PostgreSQL can be browsed so far".into());
+                    return None;
+                }
+                let job = Job {
+                    source: source.name.clone(),
+                    kind: JobKind::Load,
+                };
+                return self.start(job);
+            }
+            KeyCode::Char('/') => {
+                self.overlay = Some(Overlay::ExplorerSearch {
+                    before: explorer.filter.clone(),
+                });
+            }
+            KeyCode::Esc => {
+                explorer.filter.clear();
+                explorer.rebuild();
+            }
+            KeyCode::Char('.') => {
+                explorer.show_system = !explorer.show_system;
+                explorer.rebuild();
+            }
+            KeyCode::Char('y') => {
+                let text = explorer::qualified_name(explorer)?;
+                let what = text.clone();
+                return Some(Effect::Copy { text, what });
+            }
+            KeyCode::Char(letter @ ('S' | 'I' | 'U')) => {
+                let Target::Relation {
+                    source,
+                    schema,
+                    name,
+                } = &explorer.current()?.target
+                else {
+                    self.message = Some("select a table first".into());
+                    return None;
+                };
+                let relation = explorer.relation(*source, schema, name)?;
+                let (template, what) = match letter {
+                    'S' => (Template::Select, "SELECT"),
+                    'I' => (Template::Insert, "INSERT"),
+                    _ => (Template::Update, "UPDATE"),
+                };
+                return Some(Effect::Copy {
+                    text: explorer::template(template, relation),
+                    what: format!("a {what} for {name}"),
+                });
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Marks the source busy and asks for the job to be run.
+    fn start(&mut self, job: Job) -> Option<Effect> {
+        let source = self
+            .explorer
+            .sources
+            .iter_mut()
+            .find(|s| s.name == job.source)?;
+        if source.busy {
+            self.message = Some("still working on this source".into());
+            return None;
+        }
+        source.busy = true;
+        self.explorer.rebuild();
+        Some(Effect::Start(job))
+    }
+
+    pub fn finished(&mut self, job: Job, outcome: JobOutcome) {
+        if let Some(source) = self
+            .explorer
+            .sources
+            .iter_mut()
+            .find(|s| s.name == job.source)
+        {
+            source.busy = false;
+        }
+        self.explorer.rebuild();
+        match outcome {
+            JobOutcome::Loaded { relations } => {
+                self.message = Some(format!(
+                    "{}: loaded {relations} tables and views",
+                    job.source
+                ));
+            }
+            // The new result arrives with the next poll.
+            JobOutcome::Opened => self.view = View::Results,
+            JobOutcome::PasswordNeeded => {
+                // A remembered one was wrong.
+                self.passwords.remove(&job.source);
+                self.overlay = Some(Overlay::Password {
+                    job,
+                    input: String::new(),
+                });
+            }
+            JobOutcome::Failed(why) => self.message = Some(why),
+        }
     }
 
     fn grid_key(&mut self, key: KeyEvent, control: bool) -> Option<Effect> {
@@ -305,13 +529,61 @@ impl App {
     fn overlay_key(&mut self, key: KeyEvent) -> Option<Effect> {
         let mut overlay = self.overlay.take()?;
         if key.code == KeyCode::Esc {
-            if let Overlay::Search { before } = overlay {
-                self.grid()?.set_search(before);
+            match overlay {
+                Overlay::Search { before } => self.grid()?.set_search(before),
+                Overlay::ExplorerSearch { before } => {
+                    self.explorer.filter = before;
+                    self.explorer.rebuild();
+                }
+                _ => {}
             }
             return None;
         }
         match &mut overlay {
             Overlay::Help => return None,
+            Overlay::ExplorerSearch { .. } => {
+                match key.code {
+                    KeyCode::Enter => return None,
+                    KeyCode::Backspace => {
+                        self.explorer.filter.pop();
+                    }
+                    KeyCode::Char(c) => self.explorer.filter.push(c),
+                    _ => {}
+                }
+                self.explorer.rebuild();
+                // Jump to the first thing found.
+                if let Some(at) = self.explorer.nodes.iter().position(|node| {
+                    matches!(node.target, Target::Relation { .. } | Target::Named(_))
+                }) {
+                    self.explorer.move_to(at);
+                }
+            }
+            Overlay::Password { job, input } => match key.code {
+                KeyCode::Backspace => {
+                    input.pop();
+                }
+                KeyCode::Char(c) => input.push(c),
+                KeyCode::Enter => {
+                    let (job, password) = (job.clone(), Secret::new(std::mem::take(input)));
+                    self.passwords.insert(job.source.clone(), password);
+                    return self.start(job);
+                }
+                _ => {}
+            },
+            Overlay::Text { text, scroll, .. } => match key.code {
+                KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
+                KeyCode::Char('y') => {
+                    let text = text.clone();
+                    self.overlay = Some(overlay);
+                    return Some(Effect::Copy {
+                        text,
+                        what: "the definition".into(),
+                    });
+                }
+                KeyCode::Char('q') | KeyCode::Enter => return None,
+                _ => {}
+            },
             Overlay::Search { .. } => {
                 let grid = self.grid()?;
                 let mut search = grid.search.clone();

@@ -56,3 +56,16 @@ Open the grid: **task: spawn** → **Database: open results grid**.
 | 4.9 | `ctrl-e`, `c`, `enter`; repeat | Saves `result.csv`; the second time refuses to replace it | |
 | 4.10 | `p`, then ▶ `SELECT 1` | The pinned tab stays; a second tab appears | |
 | 4.11 | `ctrl-c` or `q` | The terminal returns to normal | |
+
+## Feature 5 — Explorer (the explorer pull request)
+Reinstall `zed-db`, run `zed-db daemon stop`, then open the grid and press `b`.
+Approve the playground source first if asked (`zed-db schema --source playground` in `playground/`).
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 5.1 | `r` on `playground`, type the password | Hidden while typing; "loaded N tables and views" | |
+| 5.2 | Open `playground` → `public` → `tables` → `orders` | Columns with types, then keys and indexes | |
+| 5.3 | `enter` on `orders` | Its rows in a results tab named `public.orders` | |
+| 5.4 | `b`, `/` type `ord`, `enter`, then `esc` | Finds the table, then restores the tree | |
+| 5.5 | `y`, then `S` on `orders`; paste each | `public.orders`; a SELECT listing the columns | |
+| 5.6 | `enter` on an index | Its definition | |

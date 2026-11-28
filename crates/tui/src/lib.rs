@@ -1,12 +1,15 @@
 //! The results grid, `zed-db ui`, meant for Zed's terminal panel.
 
 mod app;
+mod explorer;
 mod export;
 mod grid;
+mod jobs;
 mod ui;
 
 use std::{
     io::{IsTerminal as _, Write as _},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -14,10 +17,12 @@ use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use crossterm::event::{self, Event, KeyEventKind};
 use zed_db_client_core::Client;
-use zed_db_proto::{ClientKind, Request, Response, paths::Paths};
+use zed_db_proto::{CatalogReply, ClientKind, Request, Response, paths::Paths};
 
-use crate::app::{App, Effect};
+use crate::app::{App, Effect, View};
 
+/// Marks results of tables opened from the explorer. They share one session.
+const EXPLORER_PATH: &str = "explorer";
 /// How often to look for new results.
 const POLL: Duration = Duration::from_millis(500);
 /// Pages fetched between redraws while a large result loads.
@@ -40,7 +45,12 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, paths: &Paths) -> R
     let mut app = App::default();
     let mut daemon = None;
     let mut polled: Option<Instant> = None;
+    let (finished, mut outcomes) = tokio::sync::mpsc::unbounded_channel();
     loop {
+        while let Ok((job, outcome)) = outcomes.try_recv() {
+            app.finished(job, outcome);
+            polled = None;
+        }
         if polled.is_none_or(|at| at.elapsed() >= POLL) {
             refresh(&mut app, &mut daemon, paths).await;
             polled = Some(Instant::now());
@@ -63,6 +73,17 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, paths: &Paths) -> R
         }
         match app.key(key) {
             None => {}
+            Some(Effect::ReadSettings) => {
+                match jobs::settings() {
+                    Ok(settings) => {
+                        app.explorer.set_sources(&settings);
+                        app.message = settings.warnings.first().cloned();
+                    }
+                    Err(error) => app.message = Some(format!("{error:#}")),
+                }
+                polled = None;
+            }
+            Some(Effect::Start(job)) => jobs::start(&app, job, paths, &finished),
             Some(Effect::Quit) => return Ok(()),
             Some(Effect::Copy { text, what }) => app.message = Some(copy(&text, &what)),
             Some(Effect::Export {
@@ -82,8 +103,13 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, paths: &Paths) -> R
 /// Looks for new results, connecting again if the daemon restarted.
 async fn refresh(app: &mut App, daemon: &mut Option<Client>, paths: &Paths) {
     if daemon.is_none() {
-        // Never starts the daemon: with none running there are no results.
-        *daemon = Client::connect(paths, ClientKind::Tui).await.ok().flatten();
+        // With no daemon there are no results, but the explorer needs one to
+        // read the catalogs cached on disk.
+        *daemon = if app.view == View::Explorer {
+            jobs::connect(paths).await.ok()
+        } else {
+            Client::connect(paths, ClientKind::Tui).await.ok().flatten()
+        };
     }
     let Some(client) = daemon else {
         app.connected = false;
@@ -98,7 +124,33 @@ async fn refresh(app: &mut App, daemon: &mut Option<Client>, paths: &Paths) {
         _ => {
             app.connected = false;
             *daemon = None;
+            return;
         }
+    }
+    if app.view == View::Explorer {
+        load_catalogs(app, client).await;
+    }
+}
+
+/// Picks up catalogs that were loaded or reloaded since the last look.
+async fn load_catalogs(app: &mut App, daemon: &mut Client) {
+    let mut changed = false;
+    for source in &mut app.explorer.sources {
+        let Some(key) = source.key() else { continue };
+        let request = Request::Catalog {
+            key,
+            known_revision: source.revision,
+        };
+        if let Ok(Response::Catalog(CatalogReply::Snapshot(snapshot))) =
+            daemon.request(request).await
+        {
+            source.revision = Some(snapshot.revision);
+            source.catalog = Some(Arc::new(snapshot.catalog));
+            changed = true;
+        }
+    }
+    if changed {
+        app.explorer.rebuild();
     }
 }
 
