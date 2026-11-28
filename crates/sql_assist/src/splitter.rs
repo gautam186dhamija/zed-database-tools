@@ -75,7 +75,7 @@ pub fn statement_at(text: &str, row: u32, column: u32, dialect: Dialect) -> Opti
 }
 
 /// If a comment starts at `i`, returns the offset just past it.
-fn skip_comment(bytes: &[u8], i: usize, dialect: Dialect) -> Option<usize> {
+pub(crate) fn skip_comment(bytes: &[u8], i: usize, dialect: Dialect) -> Option<usize> {
     let rest = &bytes[i..];
     let line_comment = match dialect {
         Dialect::MySql => {
@@ -117,7 +117,7 @@ fn skip_block_comment(bytes: &[u8], mut i: usize, dialect: Dialect) -> usize {
 
 /// Consumes one token starting at `i`, keeping quoted regions whole.
 /// Unterminated quotes run to the end of the text.
-fn skip_token(bytes: &[u8], i: usize, dialect: Dialect) -> usize {
+pub(crate) fn skip_token(bytes: &[u8], i: usize, dialect: Dialect) -> usize {
     let byte = bytes[i];
     match byte {
         b'\'' | b'"' => {

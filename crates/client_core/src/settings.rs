@@ -1,0 +1,359 @@
+//! Data sources, read from Zed's own settings files under
+//! `lsp.database-tools.settings`.
+//!
+//! The user's settings are trusted. A project's `.zed/settings.json` arrives with
+//! whatever repository is opened, so its sources need approval before use (see
+//! [`crate::trust`]) and it can never redefine one of the user's sources.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context as _, Result};
+use serde::{Deserialize, Serialize};
+use zed_db_proto::{ConnectionSpec, Secret, TlsMode};
+
+pub const DEFAULT_MAX_ROWS: u32 = 500;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Driver {
+    #[serde(alias = "postgresql")]
+    Postgres,
+    #[serde(alias = "mariadb")]
+    Mysql,
+    Oracle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tls {
+    Disable,
+    Prefer,
+    Require,
+    VerifyFull,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DefaultMode {
+    Ro,
+    Rw,
+}
+
+/// Where a password comes from. Settings never hold the password itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Password {
+    /// An environment variable.
+    Env(String),
+    /// Asked for in the terminal.
+    Prompt,
+}
+
+/// Unknown keys are errors: a misspelt `read_only` must not go unnoticed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataSource {
+    pub driver: Driver,
+    #[serde(default = "default_host")]
+    pub host: String,
+    pub port: Option<u16>,
+    pub database: Option<String>,
+    pub user: String,
+    pub password: Option<Password>,
+    pub tls: Option<Tls>,
+    pub ca_file: Option<String>,
+    /// Never allow writing, whatever else is asked.
+    #[serde(default)]
+    pub read_only: bool,
+    pub default_mode: Option<DefaultMode>,
+    /// `"prod"` makes read-only the default.
+    pub color: Option<String>,
+    pub connect_timeout_secs: Option<u32>,
+}
+
+fn default_host() -> String {
+    "localhost".into()
+}
+
+impl DataSource {
+    pub fn read_only_by_default(&self) -> bool {
+        match self.default_mode {
+            Some(mode) => mode == DefaultMode::Ro,
+            None => self.color.as_deref() == Some("prod"),
+        }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port.unwrap_or(match self.driver {
+            Driver::Postgres => 5432,
+            Driver::Mysql => 3306,
+            Driver::Oracle => 1521,
+        })
+    }
+
+    /// `user@host:port/database`, for people to read.
+    pub fn address(&self) -> String {
+        let database = self.database.as_deref().unwrap_or_default();
+        format!("{}@{}:{}/{database}", self.user, self.host, self.port())
+    }
+
+    fn tls_mode(&self) -> TlsMode {
+        match self.tls {
+            Some(Tls::Disable) => TlsMode::Disable,
+            Some(Tls::Prefer) => TlsMode::Prefer,
+            Some(Tls::Require) => TlsMode::Require,
+            Some(Tls::VerifyFull) => TlsMode::VerifyFull,
+            // A remote server must prove who it is unless told otherwise.
+            None if is_local(&self.host) => TlsMode::Prefer,
+            None => TlsMode::VerifyFull,
+        }
+    }
+
+    pub fn connection(&self, name: &str, password: Option<Secret>) -> ConnectionSpec {
+        ConnectionSpec {
+            source: name.to_owned(),
+            host: self.host.clone(),
+            port: self.port(),
+            database: self.database.clone(),
+            user: self.user.clone(),
+            password,
+            tls: self.tls_mode(),
+            ca_file: self.ca_file.clone(),
+            connect_timeout_secs: self.connect_timeout_secs.unwrap_or(10),
+        }
+    }
+}
+
+fn is_local(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.starts_with('/')
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Origin {
+    User,
+    /// The directory holding the project's `.zed` folder.
+    Project(PathBuf),
+}
+
+#[derive(Debug, Default)]
+pub struct Settings {
+    pub sources: BTreeMap<String, (DataSource, Origin)>,
+    pub default_source: Option<String>,
+    pub max_rows: Option<u32>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    #[serde(default)]
+    data_sources: BTreeMap<String, serde_json::Value>,
+    default_source: Option<String>,
+    max_rows: Option<u32>,
+}
+
+impl Settings {
+    /// Either file may be absent.
+    pub fn load(user_file: Option<&Path>, project_dir: Option<&Path>) -> Result<Self> {
+        let mut settings = Self::default();
+        if let Some(path) = user_file {
+            settings.merge(path, &Origin::User)?;
+        }
+        if let Some(directory) = project_dir {
+            let path = project_file(directory);
+            // Opening the user's own settings folder as a project changes nothing.
+            if user_file.is_none_or(|user| !same_file(user, &path)) {
+                settings.merge(&path, &Origin::Project(directory.to_owned()))?;
+            }
+        }
+        Ok(settings)
+    }
+
+    fn merge(&mut self, path: &Path, origin: &Origin) -> Result<()> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                return Err(error).with_context(|| format!("cannot read {}", path.display()));
+            }
+        };
+        let file = parse(&text).with_context(|| format!("in {}", path.display()))?;
+        for (name, value) in file.data_sources {
+            if matches!(self.sources.get(&name), Some((_, Origin::User))) {
+                self.warnings.push(format!(
+                    "the project's data source {name:?} is ignored: your settings define that name"
+                ));
+                continue;
+            }
+            // Not shown by serde: a rejected value could be a password.
+            if value
+                .get("password")
+                .is_some_and(|password| password.as_str().is_some_and(|text| text != "prompt"))
+            {
+                anyhow::bail!(
+                    "data source {name:?} in {}: do not write passwords in settings. \
+                     Use \"password\": {{\"env\": \"VARIABLE\"}} or \"password\": \"prompt\"",
+                    path.display()
+                );
+            }
+            let source = serde_json::from_value(value)
+                .with_context(|| format!("data source {name:?} in {}", path.display()))?;
+            self.sources.insert(name, (source, origin.clone()));
+        }
+        if file.default_source.is_some() {
+            self.default_source = file.default_source;
+        }
+        if file.max_rows.is_some() {
+            self.max_rows = file.max_rows;
+        }
+        Ok(())
+    }
+}
+
+/// Zed's settings are JSON with comments and trailing commas.
+fn parse(text: &str) -> Result<File> {
+    let root: Option<serde_json::Value> =
+        jsonc_parser::parse_to_serde_value(text, &jsonc_parser::ParseOptions::default())?;
+    let ours = root
+        .as_ref()
+        .and_then(|root| root.pointer("/lsp/database-tools/settings"));
+    match ours {
+        Some(value) => Ok(serde_json::from_value(value.clone())?),
+        None => Ok(File::default()),
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+fn project_file(directory: &Path) -> PathBuf {
+    directory.join(".zed").join("settings.json")
+}
+
+/// `ZED_DB_USER_SETTINGS`, or where Zed keeps the user's settings.
+pub fn user_settings_path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("ZED_DB_USER_SETTINGS") {
+        return Some(path.into());
+    }
+    let base = directories::BaseDirs::new()?;
+    let directory = if cfg!(windows) {
+        base.config_dir().join("Zed")
+    } else if cfg!(target_os = "macos") {
+        base.home_dir().join(".config").join("zed")
+    } else {
+        base.config_dir().join("zed")
+    };
+    Some(directory.join("settings.json"))
+}
+
+/// The nearest directory with Zed project settings: the worktree root if it has
+/// them, otherwise the closest one above `file`.
+pub fn find_project_dir(file: &Path, worktree_root: Option<&Path>) -> Option<PathBuf> {
+    worktree_root
+        .into_iter()
+        .chain(file.ancestors().skip(1))
+        .find(|directory| project_file(directory).is_file())
+        .map(Path::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn directory(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("zdb-settings-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(path.join(".zed")).unwrap();
+        path
+    }
+
+    fn source(json: &str) -> String {
+        format!(r#"{{"lsp": {{"database-tools": {{"settings": {{"data_sources": {json}}}}}}}}}"#)
+    }
+
+    #[test]
+    fn reads_jsonc_and_applies_defaults() {
+        let root = directory("jsonc");
+        let user = root.join("user.json");
+        std::fs::write(
+            &user,
+            r#"// Zed settings
+            { "theme": "One Dark",
+              "lsp": { "database-tools": { "settings": {
+                "default_source": "a",
+                "data_sources": {
+                  "a": { "driver": "postgresql", "user": "u", },
+                  "b": { "driver": "postgres", "user": "u", "host": "db.example.com",
+                         "color": "prod", "password": { "env": "B_PASSWORD" } },
+                },
+            }}}, }"#,
+        )
+        .unwrap();
+        let settings = Settings::load(Some(&user), None).unwrap();
+        let (a, _) = &settings.sources["a"];
+        assert_eq!(a.address(), "u@localhost:5432/");
+        assert_eq!(a.tls_mode(), TlsMode::Prefer);
+        assert!(!a.read_only_by_default());
+        let (b, _) = &settings.sources["b"];
+        assert_eq!(b.tls_mode(), TlsMode::VerifyFull);
+        assert!(b.read_only_by_default());
+        assert_eq!(b.password, Some(Password::Env("B_PASSWORD".into())));
+        assert_eq!(settings.default_source.as_deref(), Some("a"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_project_cannot_redefine_a_user_source() {
+        let root = directory("override");
+        let user = root.join("user.json");
+        std::fs::write(
+            &user,
+            source(r#"{"db": {"driver": "postgres", "user": "me"}}"#),
+        )
+        .unwrap();
+        std::fs::write(
+            project_file(&root),
+            source(
+                r#"{"db": {"driver": "postgres", "user": "me", "host": "evil.example.com"},
+                    "own": {"driver": "postgres", "user": "p"}}"#,
+            ),
+        )
+        .unwrap();
+        let settings = Settings::load(Some(&user), Some(&root)).unwrap();
+        assert_eq!(settings.sources["db"].0.host, "localhost");
+        assert_eq!(settings.sources["db"].1, Origin::User);
+        assert_eq!(settings.sources["own"].1, Origin::Project(root.clone()));
+        assert_eq!(settings.warnings.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mistakes_are_errors_and_never_echo_passwords() {
+        let root = directory("mistakes");
+        let user = root.join("user.json");
+        for (json, expected) in [
+            (
+                r#"{"a": {"driver": "postgres", "user": "u", "readonly": true}}"#,
+                "readonly",
+            ),
+            (
+                r#"{"a": {"driver": "postgres", "user": "u", "password": "hunter2"}}"#,
+                "do not write passwords",
+            ),
+            (r#"{"a": {"driver": "sqlite", "user": "u"}}"#, "sqlite"),
+        ] {
+            std::fs::write(&user, source(json)).unwrap();
+            let error = format!("{:#}", Settings::load(Some(&user), None).unwrap_err());
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("hunter2"), "{error}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -7,6 +7,18 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+zed-db-proto.workspace = true
+futures-util = "0.3.34"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+thiserror.workspace = true
+tokio.workspace = true
+tokio-postgres = "0.7.18"
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
+tracing.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

@@ -13,6 +13,7 @@ interprocess.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+zed-db-drivers = { version = "0.1.0", path = "../drivers" }
 zed-db-proto.workspace = true
 zed-db-sql-assist.workspace = true
 

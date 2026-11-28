@@ -37,23 +37,33 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Phase 1 — PostgreSQL, MySQL, Oracle
 
 ### Epic E1 · Daemon core (M1)
-- [ ] **E1-01 · `proto` types & envelope codec** · 2d · P0-02 — AC: round-trip property tests for all messages. Version-skew test.
-- [ ] **E1-02 · Daemon lifecycle** (lock, socket perms, token, detach, idle exit, upgrade) · 3d · E1-01 — AC: two concurrent autostarts produce one daemon. Socket is 0600. Exits after idle. Upgrade path is tested.
-- [ ] **E1-03 · `client_core`** (connect/autostart/backoff, request/subscribe API) · 2d · E1-02
-- [ ] **E1-04 · Settings loader** (LSP-provided + JSONC fallback reading Zed settings files, user/project merge) · 2d · E1-03 — AC: project source overrides user source with the same id, with a warning. `${env:X}` substitution (A28).
-- [ ] **E1-05 · Secrets** (keyring, env, session cache, prompt flow) · 2d · E1-03 — AC: A05, A06. Secrets never appear in logs (test greps logs).
-- [ ] **E1-06 · Session actors + registry + cancel path** · 3d · E1-01
-- [ ] **E1-07 · Log redaction + structured logs** · 1d · E1-02 — AC: H05.
+- [~] **E1-01 · `proto` types & envelope codec** · 2d · P0-02 — AC: round-trip property tests for all messages. Version-skew test.
+  **Status:** Messages for sessions and execution (protocol 2). **Missing:** property tests; events/subscriptions.
+- [~] **E1-02 · Daemon lifecycle** (lock, socket perms, token, detach, idle exit, upgrade) · 3d · E1-01 — AC: two concurrent autostarts produce one daemon. Socket is 0600. Exits after idle. Upgrade path is tested.
+  **Status:** Stays alive while a transaction is open. A newer client can stop an older daemon (checked by hand, no automated test).
+- [~] **E1-03 · `client_core`** (connect/autostart/backoff, request/subscribe API) · 2d · E1-02
+  **Status:** Connect and autostart. **Missing:** subscribe API.
+- [~] **E1-04 · Settings loader** (LSP-provided + JSONC fallback reading Zed settings files, user/project merge) · 2d · E1-03 — AC: project source overrides user source with the same id, with a warning. `${env:X}` substitution (A28).
+  **Status:** Reads user and project settings files. A project **cannot** override a user source (changed for safety) and its sources need approval. **Missing:** settings supplied by the LSP.
+- [~] **E1-05 · Secrets** (keyring, env, session cache, prompt flow) · 2d · E1-03 — AC: A05, A06. Secrets never appear in logs (test greps logs).
+  **Status:** Environment variables and terminal prompt. **Missing:** system keyring.
+- [~] **E1-06 · Session actors + registry + cancel path** · 3d · E1-01
+  **Status:** One session per file, source and mode, with cancel when the client leaves. No separate actor tasks.
+- [~] **E1-07 · Log redaction + structured logs** · 1d · E1-02 — AC: H05.
+  **Status:** The daemon log holds no SQL, values or server error messages. **Missing:** structured format.
 
 ### Epic E2 · Drivers (M1)
 - [ ] **E2-01 · Driver trait + Value/Column mapping framework** · 2d · E1-06
-- [ ] **E2-02 · PostgreSQL driver** (connect, TLS modes, notices, cancel, portals, tx state, read-only, startup) · 5d · E2-01 — AC: A01, A07, A16, A19–A23 on PG 12/16/17. Cancelling `pg_sleep(60)` returns within 1 s.
+- [~] **E2-02 · PostgreSQL driver** (connect, TLS modes, notices, cancel, portals, tx state, read-only, startup) · 5d · E2-01 — AC: A01, A07, A16, A19–A23 on PG 12/16/17. Cancelling `pg_sleep(60)` returns within 1 s.
+  **Status:** Tested on PG 14 and 17: TLS modes, notices, cancel, transaction state, read-only ([ADR-003](docs/adr/003-read-only-enforcement.md)). **Missing:** portals (large results are read fully, then cut), startup SQL, PG 12/16 runs. Unix sockets untested.
 - [ ] **E2-03 · MySQL/MariaDB driver** (TLS, socket, warnings, KILL QUERY, unbuffered stream + spill, read-only) · 5d · E2-01 — AC: A15 + same as above on MySQL 5.7/8.4 and MariaDB 11.
 - [ ] **E2-04 · Oracle driver** (ODPI-C runtime load, EZConnect/SID/Service/TNS/Wallet, roles, DBMS_OUTPUT, break, NLS) · 6d · E2-01 — AC: A12–A14, A17 on 19c and 23ai Free. Missing Instant Client gives a clear `DriverUnavailable` message with a setup link.
 - [ ] **E2-05 · SSH tunnel manager** · 3d · E1-06 — AC: A08 (key, agent, password). Unknown host key prompts. A mismatch fails.
 - [ ] **E2-06 · Type mapping golden tests** (all common types × 3 dialects) · 2d · E2-02..04 — AC: E22.
-- [ ] **E2-07 · Test connection & `zed-db source test/list`** · 1d · E2-02..04 — AC: A03.
-- [ ] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
+- [~] **E2-07 · Test connection & `zed-db source test/list`** · 1d · E2-02..04 — AC: A03.
+  **Status:** `zed-db sources` lists sources. **Missing:** connection test command.
+- [~] **E2-08 · CI matrix with testcontainers** (Oracle job uses Instant Client image) · 2d · E2-02..04
+  **Status:** CI job for PG 14 and 17 using Docker and a script. **Missing:** MySQL and Oracle.
 
 ### Epic E3 · Schema service (M1)
 - [ ] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02

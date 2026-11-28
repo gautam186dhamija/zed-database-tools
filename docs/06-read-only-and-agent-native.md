@@ -1,6 +1,7 @@
 # 06 — Read-only Connections & Agent-Native Design
 
 > **Phase 0 update:** where this document disagrees with [ADR-002](adr/002-extension-capabilities.md) (extension ID, tasks setup, settings completion, MCP distribution, checksums), ADR-002 is correct.
+> **Phase 1 correction:** the PostgreSQL mechanism in §1.2 can be switched off from SQL. [ADR-003](adr/003-read-only-enforcement.md) replaces it.
 
 Two cross-cutting features are part of Phase 1:
 1. **Read-only connections.** Any connection can be opened, or switched, into read-only mode. The mode is enforced, not just advisory.

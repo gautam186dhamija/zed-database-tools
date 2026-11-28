@@ -1,0 +1,139 @@
+//! Connections, statements and their results.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// A password. It is never printed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Secret(…)")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TlsMode {
+    Disable,
+    /// Encrypt if the server offers it. The certificate is not checked.
+    Prefer,
+    /// Always encrypt. The certificate is not checked.
+    Require,
+    /// Always encrypt, and check the certificate and host name.
+    VerifyFull,
+}
+
+/// Everything needed to open a connection. Clients build it from settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionSpec {
+    /// The data source name, for messages and logs.
+    pub source: String,
+    /// A host name, an IP address, or the directory of a Unix socket.
+    pub host: String,
+    pub port: u16,
+    pub database: Option<String>,
+    pub user: String,
+    pub password: Option<Secret>,
+    pub tls: TlsMode,
+    /// Extra PEM certificate authorities for [`TlsMode::VerifyFull`].
+    pub ca_file: Option<String>,
+    pub connect_timeout_secs: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AccessMode {
+    ReadOnly,
+    ReadWrite,
+}
+
+/// How a statement affects the session, as far as a driver needs to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StatementKind {
+    /// Starts a transaction.
+    Begin,
+    /// Commits or rolls back.
+    EndTransaction,
+    Savepoint,
+    /// Changes a setting that should outlast the statement, such as `search_path`.
+    SessionSetting,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TxState {
+    /// No explicit transaction: each statement commits by itself.
+    Idle,
+    Open,
+    /// An error inside a transaction. Only a rollback will be accepted.
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Column {
+    pub name: String,
+    pub type_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryResult {
+    /// Empty for statements that return no result set.
+    pub columns: Vec<Column>,
+    /// Values as the server formats them. `None` is SQL `NULL`.
+    pub rows: Vec<Vec<Option<String>>>,
+    /// How many rows the server sent, including any not in `rows`.
+    pub total_rows: u64,
+    /// The row count the server reported for a statement without a result set.
+    pub affected: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatabaseError {
+    /// SQLSTATE, or the vendor's error code.
+    pub code: String,
+    pub message: String,
+    pub detail: Option<String>,
+    pub hint: Option<String>,
+    /// 1-based character offset into the statement.
+    pub position: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    Rows(QueryResult),
+    Failed(DatabaseError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Execution {
+    pub exec_id: u64,
+    /// The text that was sent to the server.
+    pub statement: String,
+    /// Product and version.
+    pub server: String,
+    pub outcome: Outcome,
+    pub notices: Vec<String>,
+    pub transaction: TxState,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub source: String,
+    /// The SQL file this session belongs to.
+    pub path: String,
+    pub mode: AccessMode,
+    pub transaction: TxState,
+}

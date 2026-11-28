@@ -1,6 +1,7 @@
 //! The daemon: the single owner of connections and state, shared by all clients.
 
 mod files;
+mod sessions;
 
 use std::{
     io::Read as _,
@@ -16,11 +17,14 @@ use interprocess::local_socket::{
     ListenerOptions,
     tokio::{Listener, Stream, prelude::*},
 };
-use tokio::{sync::Notify, time::Instant};
+use tokio::{io::AsyncReadExt as _, sync::Notify, time::Instant};
+use zed_db_drivers::postgres::{Canceller, Statement};
 use zed_db_proto::{
-    ClientKind, Envelope, ErrorCode, ExecuteRequest, PROTOCOL_VERSION, Request, Response, RpcError,
-    paths::Paths, read_frame, write_frame,
+    AccessMode, ClientKind, Dialect, Envelope, ErrorCode, ExecuteRequest, Execution, Outcome,
+    PROTOCOL_VERSION, Request, Response, RpcError, paths::Paths, read_frame, write_frame,
 };
+
+use crate::sessions::{Sessions, lock};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SQL_FILE_LEN: u64 = 10 * 1024 * 1024;
@@ -38,6 +42,7 @@ struct State {
     next_exec_id: AtomicU64,
     clients: AtomicUsize,
     shutdown: Notify,
+    sessions: Sessions,
 }
 
 /// Runs until shut down or idle. Returns immediately if another daemon is
@@ -89,6 +94,7 @@ async fn serve(options: &Options) -> Result<()> {
         next_exec_id: AtomicU64::new(1),
         clients: AtomicUsize::new(0),
         shutdown: Notify::new(),
+        sessions: Sessions::default(),
     });
     tracing::info!(pid = std::process::id(), "daemon started");
 
@@ -103,7 +109,8 @@ async fn serve(options: &Options) -> Result<()> {
     loop {
         tokio::select! {
             _ = idle_check.tick() => {
-                if state.clients.load(Ordering::SeqCst) > 0 {
+                // Exiting would silently roll back an open transaction.
+                if state.clients.load(Ordering::SeqCst) > 0 || state.sessions.has_open_transaction() {
                     idle_since = Instant::now();
                 } else if idle_since.elapsed() >= options.idle_timeout {
                     tracing::info!("idle timeout reached");
@@ -147,8 +154,10 @@ async fn serve_client(mut stream: Stream, state: &State) -> Result<()> {
     let Some(client) = handshake(&mut stream, state).await? else {
         return Ok(());
     };
+    // `&Stream` reads and writes, which lets both happen while a statement runs.
+    let (mut receive, mut send) = (&stream, &stream);
     loop {
-        let envelope = match read_frame(&mut stream).await {
+        let envelope = match read_frame(&mut receive).await {
             Ok(envelope) => envelope,
             Err(zed_db_proto::FrameError::Io(error))
                 if error.kind() == std::io::ErrorKind::UnexpectedEof =>
@@ -161,8 +170,27 @@ async fn serve_client(mut stream: Stream, state: &State) -> Result<()> {
             anyhow::bail!("expected a request");
         };
         let shutting_down = body == Request::Shutdown;
-        let result = handle(body, client, state).await;
-        write_frame(&mut stream, &Envelope::Response { id, result }).await?;
+        let canceller = std::sync::Mutex::new(None);
+        let handling = handle(body, client, state, &canceller);
+        tokio::pin!(handling);
+        // A client waits for each reply, so anything arriving now, including
+        // the end of the stream, means it gave up: for example, a stopped task.
+        let mut abandoned = [0_u8; 1];
+        let result = tokio::select! {
+            result = &mut handling => result,
+            _ = receive.read(&mut abandoned) => {
+                // Taken out first: the lock must not be held while cancelling.
+                let running = lock(&canceller).take();
+                if let Some(running) = running {
+                    tracing::info!(request = id, "client left; cancelling its statement");
+                    running.cancel().await;
+                }
+                // Finish anyway, so the session is left in a known state.
+                let _ = handling.await;
+                return Ok(());
+            }
+        };
+        write_frame(&mut send, &Envelope::Response { id, result }).await?;
         if shutting_down {
             state.shutdown.notify_one();
             return Ok(());
@@ -209,26 +237,92 @@ async fn handshake(stream: &mut Stream, state: &State) -> Result<Option<ClientKi
     Ok(Some(client))
 }
 
-async fn handle(request: Request, client: ClientKind, state: &State) -> Result<Response, RpcError> {
+async fn handle(
+    request: Request,
+    client: ClientKind,
+    state: &State,
+    canceller: &std::sync::Mutex<Option<Canceller>>,
+) -> Result<Response, RpcError> {
     match request {
         Request::Ping => Ok(Response::Pong),
         Request::Shutdown => Ok(Response::ShuttingDown),
-        Request::Execute(execute) => {
-            let statement = resolve_statement(&execute).await?;
-            let exec_id = state.next_exec_id.fetch_add(1, Ordering::Relaxed);
-            // Debug formatting keeps the exact text on one unambiguous line.
-            // Phase 1 (E1-07) must redact this: SQL can contain secrets.
-            tracing::info!(
-                exec_id,
-                ?client,
-                dialect = ?execute.dialect,
-                path = ?execute.path,
-                statement = ?statement,
-                "execute accepted"
-            );
-            Ok(Response::Accepted { exec_id, statement })
+        Request::Sessions => Ok(Response::Sessions(state.sessions.list())),
+        Request::Execute(request) => execute(*request, client, state, canceller)
+            .await
+            .map(|execution| Response::Executed(Box::new(execution))),
+    }
+}
+
+/// Logs never contain SQL, values or server messages: any of them can hold secrets.
+async fn execute(
+    request: ExecuteRequest,
+    client: ClientKind,
+    state: &State,
+    canceller: &std::sync::Mutex<Option<Canceller>>,
+) -> Result<Execution, RpcError> {
+    if request.dialect != Dialect::Postgres {
+        return Err(RpcError::new(
+            ErrorCode::Unsupported,
+            "only PostgreSQL can run statements so far",
+        ));
+    }
+    let statement = resolve_statement(&request).await?;
+    let classification = zed_db_sql_assist::classify(&statement, request.dialect);
+    let exec_id = state.next_exec_id.fetch_add(1, Ordering::Relaxed);
+    let source = request.connection.source.clone();
+    let mode = request.mode;
+    tracing::info!(exec_id, ?client, ?source, ?mode, "execute");
+
+    if classification.verb == "COPY" {
+        return Err(RpcError::new(
+            ErrorCode::Unsupported,
+            "COPY is not supported yet",
+        ));
+    }
+    if mode == AccessMode::ReadOnly
+        && let Some(reason) = &classification.read_only_violation
+    {
+        tracing::info!(exec_id, "refused by the read-only guard");
+        return Err(RpcError::new(
+            ErrorCode::ReadOnly,
+            format!("blocked in a read-only session: {reason}"),
+        ));
+    }
+
+    let started = Instant::now();
+    let executed = state
+        .sessions
+        .execute(
+            request.connection,
+            mode,
+            request.path,
+            Statement {
+                sql: &statement,
+                kind: classification.kind,
+                max_rows: usize::try_from(request.max_rows).unwrap_or(usize::MAX),
+            },
+            canceller,
+        )
+        .await
+        .inspect_err(|error| tracing::warn!(exec_id, code = ?error.code, "execute failed"))?;
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    match &executed.outcome {
+        Outcome::Rows(rows) => {
+            tracing::info!(exec_id, rows = rows.total_rows, elapsed_ms, "succeeded");
+        }
+        Outcome::Failed(error) => {
+            tracing::info!(exec_id, code = ?error.code, elapsed_ms, "statement failed");
         }
     }
+    Ok(Execution {
+        exec_id,
+        statement,
+        server: executed.server,
+        outcome: executed.outcome,
+        notices: executed.notices,
+        transaction: executed.transaction,
+        elapsed_ms,
+    })
 }
 
 async fn resolve_statement(execute: &ExecuteRequest) -> Result<String, RpcError> {

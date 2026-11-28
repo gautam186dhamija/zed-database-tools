@@ -1,0 +1,81 @@
+# Using PostgreSQL
+
+What works today: running one statement at a time from a `.pgsql` file with ▶, in Zed's task terminal.
+Completion from your schema, an explorer, a results grid, SSH tunnels and the system keyring are **not built yet**.
+
+## 1. Define a data source
+In your Zed settings (`zed: open settings file`):
+
+```jsonc
+"lsp": {
+  "database-tools": {
+    "settings": {
+      "default_source": "local",
+      "max_rows": 500,
+      "data_sources": {
+        "local": {
+          "driver": "postgres",
+          "host": "localhost",           // or the directory of a Unix socket
+          "port": 5432,
+          "database": "app",
+          "user": "app",
+          "password": "prompt"           // or { "env": "APP_DB_PASSWORD" }, or leave out
+        },
+        "production": {
+          "driver": "postgres",
+          "host": "db.example.com",
+          "database": "app",
+          "user": "reporting",
+          "password": { "env": "PROD_DB_PASSWORD" },
+          "color": "prod"                 // read-only unless you ask otherwise
+        }
+      }
+    }
+  }
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `password` | `"prompt"` or `{"env": "NAME"}`. A password written in the file is rejected. With neither, you are asked only if the server wants one. An environment variable must be visible to Zed's tasks |
+| `tls` | `disable`, `prefer`, `require` or `verify-full`. Default: `prefer` for this machine, `verify-full` for any other. As in libpq, `prefer` and `require` do **not** check the certificate |
+| `ca_file` | Absolute path of an extra certificate authority for `verify-full` |
+| `read_only` | `true`: nothing can lift it |
+| `default_mode` | `"ro"` or `"rw"`. `"color": "prod"` implies `"ro"` |
+| `connect_timeout_secs` | Default 10 |
+
+Unknown keys are errors, so a misspelt `read_only` cannot be silently ignored. `zed-db sources` lists what is defined.
+
+### Project settings
+A project's `.zed/settings.json` may define data sources too. Because it arrives with the repository,
+the first run shows where such a source connects and what it would send, and asks you to approve it.
+Any change to the definition asks again. A project cannot redefine a source from your own settings.
+
+## 2. Pick the source for a file
+```sql
+-- zed-db: source=local mode=ro
+```
+`--source` on the command line wins over this header, which wins over `default_source`.
+
+## 3. Run
+Click ▶. A password you type is asked for once per session.
+
+- Each file has its own session, so `BEGIN`, ▶ more statements, then `COMMIT` works. Other files do not see the uncommitted changes.
+- The daemon stays running while a transaction is open. `zed-db daemon status` lists sessions. `zed-db daemon stop` rolls open transactions back.
+- Stopping the task cancels the running statement.
+- Run one statement at a time: the server rejects several in one run. `COPY` is not supported yet.
+- Results show up to `max_rows` rows. Very long values are shortened.
+
+## 4. Read-only
+A run is read-only when any of these applies: `read_only: true`, `--read-only`, `mode=ro` in the header,
+the source's default, or no terminal (scripts and agents).
+
+To write where read-only is the **default**, run in a terminal and type the source name when asked:
+```bash
+zed-db run --file query.pgsql --row 3 --language PostgreSQL --read-write
+```
+A file header can make a run read-only but can never allow writing. ▶ cannot pass `--read-write`,
+and each mode has its own session, so a read-write transaction on such a source must be run entirely this way.
+
+How it is enforced, and what it does not cover: [ADR-003](adr/003-read-only-enforcement.md).
+For a guarantee, connect with a database user that has only the rights you want used.

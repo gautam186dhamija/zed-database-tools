@@ -23,6 +23,22 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
 
+  postgres:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [14, 17]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - name: Start PostgreSQL ${{ matrix.version }} with TLS
+        env:
+          ZDB_TEST_PG_IMAGE: postgres:${{ matrix.version }}-alpine
+        run: scripts/test-postgres.sh | sed 's/^export //' >> "$GITHUB_ENV"
+      - run: cargo test --locked -p zed-db-drivers -p zed-db-cli -- --nocapture
+
   extension:
     timeout-minutes: 10
     runs-on: ubuntu-latest

@@ -3,12 +3,15 @@
 //! A frame is a big-endian `u32` length followed by a MessagePack [`Envelope`].
 
 pub mod paths;
+mod query;
+
+pub use query::*;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -66,7 +69,10 @@ pub enum Envelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     Ping,
-    Execute(ExecuteRequest),
+    Execute(Box<ExecuteRequest>),
+    /// Lists open database sessions.
+    Sessions,
+    /// Its encoding must never change: a newer client uses it to stop an older daemon.
     Shutdown,
 }
 
@@ -80,16 +86,18 @@ pub struct ExecuteRequest {
     /// When present, runs exactly this text instead of the statement at the cursor.
     pub selection: Option<String>,
     pub dialect: Dialect,
+    pub connection: ConnectionSpec,
+    pub mode: AccessMode,
+    /// Rows beyond this are counted but not returned.
+    pub max_rows: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Response {
     Pong,
-    /// The daemon resolved the text to run. Phase 0 records it without executing it.
-    Accepted {
-        exec_id: u64,
-        statement: String,
-    },
+    /// The statement reached the database. It may still have failed there.
+    Executed(Box<Execution>),
+    Sessions(Vec<SessionInfo>),
     ShuttingDown,
 }
 
@@ -100,6 +108,16 @@ pub enum ErrorCode {
     NoStatement,
     Io,
     Protocol,
+    /// The read-only guard refused the statement before it reached the server.
+    ReadOnly,
+    Unsupported,
+    /// The server wants a password and none was sent.
+    PasswordRequired,
+    Connect,
+    /// The session is still running another statement.
+    Busy,
+    /// The connection dropped; any open transaction is gone.
+    ConnectionLost,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -182,13 +200,26 @@ mod tests {
             },
             Envelope::Request {
                 id: 7,
-                body: Request::Execute(ExecuteRequest {
+                body: Request::Execute(Box::new(ExecuteRequest {
                     path: "/a b/q.sql".into(),
                     row: 3,
                     column: 1,
                     selection: None,
                     dialect: Dialect::Oracle,
-                }),
+                    connection: ConnectionSpec {
+                        source: "s".into(),
+                        host: "localhost".into(),
+                        port: 5432,
+                        database: None,
+                        user: "u".into(),
+                        password: Some(Secret::new("p")),
+                        tls: TlsMode::VerifyFull,
+                        ca_file: None,
+                        connect_timeout_secs: 10,
+                    },
+                    mode: AccessMode::ReadOnly,
+                    max_rows: 10,
+                })),
             },
             Envelope::Response {
                 id: 7,
@@ -196,10 +227,23 @@ mod tests {
             },
             Envelope::Response {
                 id: 8,
-                result: Ok(Response::Accepted {
+                result: Ok(Response::Executed(Box::new(Execution {
                     exec_id: 1,
                     statement: "select 'é'".into(),
-                }),
+                    server: "PostgreSQL 17".into(),
+                    outcome: Outcome::Rows(QueryResult {
+                        columns: vec![Column {
+                            name: "é".into(),
+                            type_name: "text".into(),
+                        }],
+                        rows: vec![vec![None], vec![Some("é".into())]],
+                        total_rows: 2,
+                        affected: None,
+                    }),
+                    notices: vec![],
+                    transaction: TxState::Idle,
+                    elapsed_ms: 1,
+                }))),
             },
         ];
         block_on(async {
@@ -215,6 +259,13 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn secrets_are_not_printed() {
+        let secret = Secret::new("hunter2");
+        assert!(!format!("{secret:?}").contains("hunter2"));
+        assert_eq!(secret.expose(), "hunter2");
     }
 
     #[test]

@@ -1,5 +1,9 @@
 //! Connects to the daemon, starting it when necessary.
 
+pub mod access;
+pub mod settings;
+pub mod trust;
+
 use std::{
     path::Path,
     process::{Command, Stdio},
@@ -9,8 +13,8 @@ use std::{
 use anyhow::{Context as _, Result};
 use interprocess::local_socket::tokio::{Stream, prelude::*};
 use zed_db_proto::{
-    ClientKind, Envelope, PROTOCOL_VERSION, Request, Response, RpcError, paths::Paths, read_frame,
-    write_frame,
+    ClientKind, Envelope, ErrorCode, PROTOCOL_VERSION, Request, Response, RpcError, paths::Paths,
+    read_frame, write_frame,
 };
 
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -28,13 +32,37 @@ pub struct Client {
 impl Client {
     /// Connects to a running daemon. `Ok(None)` means none is listening.
     pub async fn connect(paths: &Paths, kind: ClientKind) -> Result<Option<Self>> {
+        Self::connect_as(paths, kind, PROTOCOL_VERSION).await
+    }
+
+    /// Connects even to a daemon from an older release, which understands
+    /// nothing but [`Request::Shutdown`]. Also returns its protocol version.
+    pub async fn connect_to_stop(paths: &Paths) -> Result<Option<(Self, u32)>> {
+        let mut protocol = PROTOCOL_VERSION;
+        loop {
+            match Self::connect_as(paths, ClientKind::Cli, protocol).await {
+                Ok(client) => return Ok(client.map(|client| (client, protocol))),
+                Err(error) => {
+                    let mismatch = error
+                        .downcast_ref::<RpcError>()
+                        .is_some_and(|error| error.code == ErrorCode::VersionMismatch);
+                    if !mismatch || protocol == 1 {
+                        return Err(error);
+                    }
+                    protocol -= 1;
+                }
+            }
+        }
+    }
+
+    async fn connect_as(paths: &Paths, kind: ClientKind, protocol: u32) -> Result<Option<Self>> {
         let Ok(mut stream) = Stream::connect(paths.socket_name()?).await else {
             return Ok(None);
         };
         // Read only after connecting: see the ordering note in the daemon.
         let token = std::fs::read_to_string(paths.token()).context("cannot read daemon token")?;
         let hello = Envelope::Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol,
             token,
             client: kind,
         };
@@ -55,10 +83,17 @@ impl Client {
                 daemon_version,
                 daemon_pid: pid,
             })),
-            Envelope::Rejected(error) => Err(anyhow::Error::new(error).context(format!(
-                "daemon rejected the connection (its process id is in {})",
-                paths.lock().display()
-            ))),
+            Envelope::Rejected(error) => {
+                let advice = if error.code == ErrorCode::VersionMismatch {
+                    "the running daemon is from another version: run `zed-db daemon stop`".into()
+                } else {
+                    format!(
+                        "daemon rejected the connection (its process id is in {})",
+                        paths.lock().display()
+                    )
+                };
+                Err(anyhow::Error::new(error).context(advice))
+            }
             _ => anyhow::bail!("unexpected handshake reply"),
         }
     }

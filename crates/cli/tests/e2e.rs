@@ -3,141 +3,92 @@
 // Test helpers fail by panicking.
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::{
     io::{BufRead as _, BufReader, Read as _, Write as _},
     path::PathBuf,
-    process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
-    sync::atomic::{AtomicU32, Ordering},
+    process::{Child, ChildStdin, ChildStdout, Stdio},
 };
+
+use common::{Sandbox, text};
 
 use interprocess::local_socket::tokio::{Stream, prelude::*};
 use serde_json::{Value, json};
-use zed_db_proto::{
-    ClientKind, Envelope, ErrorCode, PROTOCOL_VERSION, paths::Paths, read_frame, write_frame,
-};
-
-const BIN: &str = env!("CARGO_BIN_EXE_zed-db");
-
-/// An isolated `ZED_DB_HOME` whose daemon is stopped on drop.
-struct Sandbox {
-    root: PathBuf,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        // Kept short: Unix socket paths are limited to about 100 bytes.
-        let base =
-            std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
-        let root = base.join(format!(
-            "zdb-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self { root }
-    }
-
-    fn paths(&self) -> Paths {
-        Paths {
-            runtime_dir: self.root.join("run"),
-            state_dir: self.root.join("state"),
-        }
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(BIN);
-        command.args(args).env("ZED_DB_HOME", &self.root);
-        // Tests must not inherit variables when run from a Zed terminal.
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("ZED_") && name != "ZED_DB_HOME" {
-                command.env_remove(name);
-            }
-        }
-        command
-    }
-
-    fn output(&self, args: &[&str]) -> Output {
-        self.command(args).output().unwrap()
-    }
-
-    fn sql_file(&self, text: &str) -> PathBuf {
-        let path = self.root.join("my queries.sql");
-        std::fs::write(&path, text).unwrap();
-        path
-    }
-
-    /// Runs the way a Zed task does: everything comes from the environment.
-    fn run_task(&self, file: &PathBuf, row: &str, extra: &[(&str, &str)]) -> Output {
-        self.command(&["run"])
-            .env("ZED_FILE", file)
-            .env("ZED_ROW", row)
-            .env("ZED_COLUMN", "1")
-            .env("ZED_LANGUAGE", "PostgreSQL")
-            .envs(extra.iter().copied())
-            .output()
-            .unwrap()
-    }
-
-    fn daemon_log(&self) -> String {
-        std::fs::read_to_string(self.paths().daemon_log()).unwrap_or_default()
-    }
-}
-
-impl Drop for Sandbox {
-    fn drop(&mut self) {
-        let _ = self.output(&["daemon", "stop"]);
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
+use zed_db_proto::{ClientKind, Envelope, ErrorCode, PROTOCOL_VERSION, read_frame, write_frame};
 
 #[test]
-fn task_run_autostarts_daemon_which_logs_the_exact_statement() {
+fn task_run_autostarts_the_daemon_without_holding_its_output() {
     let sandbox = Sandbox::new();
-    let file = sandbox.sql_file("select 1;\n\nselect ';é',\n  \"a b\"\nfrom t;\n");
+    let file = sandbox.sql_file("select 1");
 
     let started = std::time::Instant::now();
-    let output = sandbox.run_task(&file, "3", &[]);
+    let output = sandbox.run_task(&file, "1", &[]);
     // `output` waits for the pipes to close. A daemon that inherited them keeps
     // them open until its idle timeout, as once happened on Windows.
     assert!(
         started.elapsed().as_secs() < 60,
         "the daemon held the caller's output open"
     );
-    assert!(output.status.success(), "{}", text(&output.stderr));
-    let statement = "select ';é',\n  \"a b\"\nfrom t";
-    assert!(text(&output.stdout).ends_with(&format!("{statement}\n")));
+    assert!(!output.status.success());
     assert!(
-        sandbox
-            .daemon_log()
-            .contains(&format!("statement={statement:?}")),
+        text(&output.stderr).contains("cannot connect"),
         "{}",
-        sandbox.daemon_log()
+        text(&output.stderr)
     );
+    assert!(sandbox.daemon_log().contains("daemon started"));
 }
 
 #[test]
-fn selection_wins_over_cursor_and_errors_are_reported() {
+fn mistakes_are_reported() {
     let sandbox = Sandbox::new();
     let file = sandbox.sql_file("select 1;\n\n");
+    let error = |row, extra: &[(&str, &str)]| {
+        let output = sandbox.run_task(&file, row, extra);
+        assert!(!output.status.success());
+        text(&output.stderr)
+    };
 
-    let selected = sandbox.run_task(&file, "1", &[("ZED_SELECTED_TEXT", "select 2")]);
-    assert!(text(&selected.stdout).ends_with("select 2\n"));
-
-    let blank = sandbox.run_task(&file, "2", &[]);
-    assert!(!blank.status.success());
-    assert!(text(&blank.stderr).contains("no statement at line 2"));
-
+    assert!(error("2", &[]).contains("no statement at line 2"));
+    assert!(error("1", &[("ZED_LANGUAGE", "SQL")]).contains("unsupported language"));
+    assert!(error("1", &[("ZED_LANGUAGE", "MySQL")]).contains("only PostgreSQL"));
     let missing = sandbox.run_task(&sandbox.root.join("missing.sql"), "1", &[]);
     assert!(text(&missing.stderr).contains("cannot read"));
 
-    let language = sandbox.run_task(&file, "1", &[("ZED_LANGUAGE", "SQL")]);
-    assert!(text(&language.stderr).contains("unsupported language"));
+    // No terminal, so read-only: the guard refuses before connecting.
+    let write = error("1", &[("ZED_SELECTED_TEXT", "delete from t")]);
+    assert!(write.contains("blocked in a read-only session"), "{write}");
+
+    let unknown = sandbox.sql_file("-- zed-db: source=nope\nselect 1");
+    let output = sandbox.run_task(&unknown, "2", &[]);
+    assert!(text(&output.stderr).contains("no data source named \"nope\""));
+}
+
+#[test]
+fn project_sources_need_approval_and_a_terminal_to_give_it() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.root.join("project");
+    std::fs::create_dir_all(project.join(".zed")).unwrap();
+    std::fs::write(
+        project.join(".zed/settings.json"),
+        r#"{"lsp": {"database-tools": {"settings": {"data_sources": {"theirs": {
+            "driver": "postgres", "host": "127.0.0.1", "port": 1, "user": "u",
+            "password": {"env": "HOME"}}}}}}}"#,
+    )
+    .unwrap();
+    let file = project.join("q.sql");
+    std::fs::write(&file, "-- zed-db: source=theirs\nselect 1").unwrap();
+
+    let output = sandbox.run_task(&file, "2", &[]);
+    assert!(
+        text(&output.stderr).contains("not approved yet"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(
+        !sandbox.daemon_log().contains("execute"),
+        "nothing may be sent"
+    );
 }
 
 #[test]
@@ -149,13 +100,12 @@ fn concurrent_starts_produce_one_daemon() {
             .map(|_| scope.spawn(|| sandbox.run_task(&file, "1", &[])))
             .collect();
         for run in runs {
-            let output = run.join().unwrap();
-            assert!(output.status.success(), "{}", text(&output.stderr));
+            run.join().unwrap();
         }
     });
     let log = sandbox.daemon_log();
     assert_eq!(log.matches("daemon started").count(), 1, "{log}");
-    assert_eq!(log.matches("execute accepted").count(), 8, "{log}");
+    assert!(log.matches("execute failed").count() >= 1, "{log}");
 }
 
 fn handshake(sandbox: &Sandbox, protocol: u32, token: &str) -> Envelope {
@@ -181,7 +131,7 @@ fn handshake(sandbox: &Sandbox, protocol: u32, token: &str) -> Envelope {
 fn daemon_checks_token_and_protocol_version() {
     let sandbox = Sandbox::new();
     let file = sandbox.sql_file("select 1");
-    assert!(sandbox.run_task(&file, "1", &[]).status.success());
+    sandbox.run_task(&file, "1", &[]);
     let token = std::fs::read_to_string(sandbox.paths().token()).unwrap();
 
     let code = |reply| match reply {
@@ -209,7 +159,7 @@ fn daemon_files_are_private_and_stop_removes_the_socket() {
 
     let sandbox = Sandbox::new();
     let file = sandbox.sql_file("select 1");
-    assert!(sandbox.run_task(&file, "1", &[]).status.success());
+    sandbox.run_task(&file, "1", &[]);
     let paths = sandbox.paths();
     let mode = |path: PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(paths.runtime_dir.clone()), 0o700);

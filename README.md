@@ -44,8 +44,8 @@ Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 
 ## Development
 
-Current state: **Phase 0**. Pressing ▶ sends the statement to the background process, which logs it.
-**Nothing connects to a database yet.**
+Current state: **Phase 1, in progress**. ▶ runs a statement on **PostgreSQL** and shows the result in Zed's terminal,
+with read-only mode. See [Using PostgreSQL](docs/postgresql.md). MySQL and Oracle cannot run statements yet.
 
 Needs Rust 1.89+ installed through `rustup`, with the `wasm32-wasip2` target.
 
@@ -56,13 +56,21 @@ cargo clippy --all-targets -- -D warnings
 cargo install --path crates/cli --root ~/.local --locked
 ```
 
+Database tests are skipped unless a test server is running. With Docker:
+
+```bash
+eval "$(scripts/test-postgres.sh)" && cargo test
+docker rm -f zdb-test-pg                      # when done
+```
+
 | Path | Contents |
 |------|----------|
 | `extension/` | The Zed extension: manifest, languages, download and launch. Install this folder as a dev extension |
 | `crates/cli` | The `zed-db` executable |
 | `crates/daemon`, `crates/client_core`, `crates/proto` | Background process, its client, shared protocol |
 | `crates/lsp`, `crates/sql_assist` | Language server, SQL analysis |
-| `crates/drivers`, `crates/tui`, `crates/mcp` | Empty until Phase 1 |
+| `crates/drivers` | Database drivers (PostgreSQL) |
+| `crates/tui`, `crates/mcp` | Empty so far |
 | `playground/` | Files for manual testing in Zed |
 
 ## License

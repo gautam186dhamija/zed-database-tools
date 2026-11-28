@@ -1,4 +1,24 @@
 // Zed turns inlay hints off by default; the daemon status line needs them.
+//
+// "playground" is the throwaway server from scripts/test-postgres.sh.
+// Its password is: zdbtest
 {
-  "inlay_hints": { "enabled": true }
+  "inlay_hints": { "enabled": true },
+  "lsp": {
+    "database-tools": {
+      "settings": {
+        "default_source": "playground",
+        "data_sources": {
+          "playground": {
+            "driver": "postgres",
+            "host": "127.0.0.1",
+            "port": 55432,
+            "database": "zdbtest",
+            "user": "postgres",
+            "password": "prompt"
+          }
+        }
+      }
+    }
+  }
 }
