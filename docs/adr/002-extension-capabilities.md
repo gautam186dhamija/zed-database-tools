@@ -22,7 +22,7 @@
 | V6 | Task variables | Yes. All `ZED_*` values are also **environment variables**. Rows and columns are 1-based | Source; test (simulated environment) | pending |
 | V7 | MCP server in the extension | Possible today, but **MCP server extensions are being deprecated** in favour of the MCP registry, and registry rules say an MCP extension provides only that | Source (docs) | not tried |
 | V8 | Remote development | The headless host loads extension language servers. Whether tasks, download and daemon work remotely is **unknown** | Source (partial) | pending |
-| V9 | Download a binary and make it executable | APIs exist, subject to the `download_file` capability | Source | blocked: no release |
+| V9 | Download a binary and make it executable | APIs exist, subject to the `download_file` capability. Release assets match what the extension asks for | Source; release files inspected | blocked: repository is private |
 | V10 | Settings completion for our settings | **No.** The schema methods are not in API 0.7.0, the newest that stable Zed accepts | Source | n/a |
 
 ## New findings
@@ -38,6 +38,9 @@
 5. **License required** in `extension/` before publishing. Done: Apache-2.0 (`extension/LICENSE`).
 6. **Download integrity.** The design said the binary would verify its own checksum. That proves nothing, since a tampered binary can lie. API 0.7.0's `download_file` extracts archives itself, so the extension currently **does not verify downloads**. It relies on HTTPS and GitHub. The release workflow publishes `SHA256SUMS`. Revisit before the first public release.
 7. **Grammar limits.** `tree-sitter-sql` loses ▶ buttons on statements **after a syntax error**, and does not parse Oracle PL/SQL. It has no `#` comment, which affects MySQL highlighting. Code actions based on our own splitter should be the reliable way to run statements.
+
+8. **Windows handle inheritance.** The daemon inherited its starter's output pipes and kept them open until idle shutdown. Fixed in `client_core`, with a regression assertion that runs in CI.
+9. **Linux requirement.** Release builds made on Ubuntu 22.04 need **glibc 2.34 or newer**. Older distributions, including likely remote-development servers such as Ubuntu 20.04, cannot run them. If they matter, build against an older glibc or with musl.
 
 ## Changes to the design
 | Design said | Now |

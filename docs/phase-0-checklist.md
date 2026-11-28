@@ -3,7 +3,7 @@
 These need a person looking at the editor. Record yes/no for each in [ADR-002](adr/002-extension-capabilities.md).
 
 ## Setup
-From the repository root:
+From the repository root (rerun the first command after code changes, then `zed-db daemon stop`):
 
 ```bash
 cargo install --path crates/cli --root ~/.local --locked   # puts zed-db in ~/.local/bin
