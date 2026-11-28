@@ -15,7 +15,7 @@ use zed_db_client_core::{
 };
 use zed_db_proto::{
     AccessMode, CatalogKey, CatalogReply, CatalogSnapshot, ClientKind, Dialect, ExecuteRequest,
-    Outcome, QueryResult, Request, Response, Secret, StatementKind,
+    Outcome, Parameters, QueryResult, Request, Response, Secret, StatementKind,
 };
 
 use crate::{Context, schema};
@@ -487,6 +487,8 @@ async fn run_query(context: &Context, client: &str, arguments: &Value) -> Answer
         max_rows,
         confirmed: None,
         copy_file: None,
+        // An agent writes its values into the SQL.
+        parameters: Parameters::AsWritten,
     }));
     let run = async { daemon(context).await?.request(request).await };
     // Giving up drops the connection, and the daemon then cancels the statement.

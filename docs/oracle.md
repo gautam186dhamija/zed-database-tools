@@ -82,3 +82,7 @@ own autonomous transaction. The guard cannot see what a function in your databas
 
 **For a hard guarantee,** use an account that has only `SELECT` (or `READ`) rights, with no `EXECUTE` on code that
 writes: a function normally runs with its **owner's** rights, not the caller's.
+
+## Parameters
+`:name` and `${name}` ask for a value when you run a statement, as
+[on PostgreSQL](postgresql.md#parameters).

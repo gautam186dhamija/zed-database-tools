@@ -1119,6 +1119,7 @@ fn changing_every_row_takes_a_confirmation_of_that_very_statement() {
             max_rows: 5,
             confirmed: confirmed.map(str::to_owned),
             copy_file: None,
+            parameters: zed_db_proto::Parameters::Ask,
         }));
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1281,4 +1282,66 @@ fn copy_moves_data_between_a_table_and_a_file_here() {
         .filter(|name| name.starts_with("slow") || name.starts_with("failed"))
         .collect();
     assert!(left.is_empty(), "left behind: {left:?}");
+}
+
+#[test]
+fn placeholders_are_filled_in_before_anything_judges_the_statement() {
+    let Some(db) = Database::new("t_params") else {
+        return;
+    };
+    db.write("create table t_params.t (id int, name text)");
+    db.write("insert into t_params.t values (1, 'Ann'), (2, 'Bo')");
+
+    // Without a terminal the values must be given.
+    let select = "select name from t_params.t where id = :id or name = ${who}";
+    let ran = db.read(select);
+    assert!(!ran.ok);
+    assert!(ran.out.contains("needs values for id, who"), "{}", ran.out);
+    let run = |sql: &str, flags: &[&str]| db.run_in(&db.file, sql, flags);
+    let ran = run(select, &["--param", "id=1", "--param", "who='Bo'"]);
+    assert!(
+        ran.ok && ran.out.contains("Ann") && ran.out.contains("Bo"),
+        "{}",
+        ran.out
+    );
+
+    // A value cannot add a statement, and a wrong name runs nothing.
+    let ran = run(
+        "select :x",
+        &["--param", "x=1; drop table t_params.t", "--read-write"],
+    );
+    assert!(!ran.ok && ran.out.contains("may not hold"), "{}", ran.out);
+    let ran = run("select :x", &["--param", "y=1"]);
+    assert!(!ran.ok && ran.out.contains("no placeholder"), "{}", ran.out);
+
+    // The guard sees the filled statement.
+    let ran = run(
+        "select ${call}",
+        &["--param", "call=set_config('a.b', 'c', false)"],
+    );
+    assert!(
+        !ran.ok && ran.out.contains("blocked in a read-only session"),
+        "{}",
+        ran.out
+    );
+    // So does the question about changing every row.
+    let ran = run(
+        "delete from t_params.t ${filter}",
+        &["--read-write", "--param", "filter=returning id"],
+    );
+    assert!(
+        !ran.ok && ran.out.contains("must be confirmed"),
+        "{}",
+        ran.out
+    );
+    assert!(db.read("select count(*) from t_params.t").out.contains('2'));
+
+    // As written, the server judges the text.
+    let ran = run("select :id", &["--no-params"]);
+    assert!(!ran.ok && ran.out.contains("42601"), "{}", ran.out);
+
+    // Values never reach the log.
+    run("select :secret", &["--param", "secret='hunter2-value'"]);
+    let log = db.sandbox.daemon_log();
+    assert!(!log.contains("hunter2-value"), "{log}");
 }

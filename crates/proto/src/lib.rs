@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -113,6 +113,22 @@ pub struct ExecuteRequest {
     /// The absolute path of the file for a `COPY`, chosen by the person for the
     /// statement in `confirmed`.
     pub copy_file: Option<String>,
+    pub parameters: Parameters,
+}
+
+/// What to do about placeholders such as `:name` in the statement.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Parameters {
+    /// Reply with [`Response::NeedsParameters`] if there are any.
+    #[default]
+    Ask,
+    /// Send the statement to the database as written.
+    AsWritten,
+    /// A person's values for the placeholders of exactly this statement.
+    Filled {
+        statement: String,
+        values: Vec<(String, Secret)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +140,11 @@ pub enum Response {
     Confirm {
         statement: String,
         reason: String,
+    },
+    /// Nothing ran: these placeholders need values.
+    NeedsParameters {
+        statement: String,
+        names: Vec<String>,
     },
     /// Nothing ran: this `COPY` needs a file on this machine.
     NeedsFile {
@@ -151,6 +172,8 @@ pub enum ErrorCode {
     /// The read-only guard refused the statement before it reached the server.
     ReadOnly,
     Unsupported,
+    /// The values given for placeholders cannot be used.
+    Parameters,
     /// The server wants a password and none was sent.
     PasswordRequired,
     PasswordRejected,
@@ -267,6 +290,7 @@ mod tests {
                     max_rows: 10,
                     confirmed: None,
                     copy_file: None,
+                    parameters: Parameters::Ask,
                 })),
             },
             Envelope::Response {

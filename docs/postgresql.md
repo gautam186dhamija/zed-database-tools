@@ -106,6 +106,19 @@ COPY orders FROM STDIN WITH (FORMAT csv, HEADER);
 - `COPY` with a **path or `PROGRAM`** in it works on the **database server**, as always in PostgreSQL. It is refused
   in read-only runs.
 
+### Parameters
+Write `:name` or `${name}` and you are asked for each value when you run the statement:
+```sql
+SELECT * FROM orders WHERE customer_id = :customer AND status = ${status};
+```
+The value is **put into the SQL as you type it**, so text needs its quotes (`'open'`), and you can give an expression
+such as `now() - interval '1 day'`. A value may not hold a comment, an unfinished quote or `;`. The read-only rules
+and confirmations apply to the statement **after** filling in, which is printed above the result.
+
+From a shell: `--param customer=7 --param "status='open'"`. If your SQL uses `:name` for something else, run
+`zed-db run --no-params`. Left alone: `::` casts, `:=`, anything in quotes or comments, `a[lo:hi]` slices, Oracle's
+`:new`, `:old` and `:parent`, and `?` and `$1`. This works the same on MySQL and Oracle. Values are not remembered.
+
 ## 4. Read-only
 A run is read-only when any of these applies: `read_only: true`, `--read-only`, `mode=ro` in the header,
 the source's default, or no terminal (scripts and agents).

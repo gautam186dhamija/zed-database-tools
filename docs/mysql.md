@@ -45,3 +45,7 @@ Two layers, as in [ADR-003](adr/003-read-only-enforcement.md):
 Not covered by the server: temporary tables stay writable, and some effects are not database writes. A procedure
 could leave the transaction, so only the guard's refusal of `CALL` stops one. For a hard guarantee, use an account
 that has only `SELECT`.
+
+## Parameters
+`:name` and `${name}` ask for a value when you run a statement, as
+[on PostgreSQL](postgresql.md#parameters).

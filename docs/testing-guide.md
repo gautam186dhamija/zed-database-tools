@@ -175,3 +175,14 @@ Run `zed-db daemon stop` after installing. Add `"agent": { "enabled": true }` an
 | 14.3 | "Delete a row from one of them." | Refused: agents may only read | |
 | 14.4 | Open `zed-db ui` afterwards | The agent's results are not there | |
 | 14.5 | "Which tables hold orders, and how do I join them to customers?" | It uses the schema tools; the join it gives runs | |
+
+## Feature 15 — Parameters (the parameters pull request)
+Run `zed-db daemon stop` after installing. In `demo.pgsql`:
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 15.1 | ▶ `SELECT :n::int + 1;` and type `41` | The filled statement and `42` | |
+| 15.2 | ▶ `SELECT ${who};` and type `'Ann'` | `Ann` | |
+| 15.3 | ▶ it again and press Enter without a value | Nothing runs | |
+| 15.4 | ▶ `SELECT :x;` and type `1; DROP TABLE t` | Refused; nothing runs | |
+| 15.5 | ▶ `SELECT '10:30', now()::date;` | Runs without asking | |

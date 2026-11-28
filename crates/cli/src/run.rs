@@ -15,8 +15,8 @@ use zed_db_client_core::{
     trust,
 };
 use zed_db_proto::{
-    AccessMode, ClientKind, CopyDirection, Dialect, ErrorCode, ExecuteRequest, Outcome, Request,
-    Response, RpcError, Secret, paths::Paths,
+    AccessMode, ClientKind, CopyDirection, Dialect, ErrorCode, ExecuteRequest, Outcome, Parameters,
+    Request, Response, RpcError, Secret, paths::Paths,
 };
 
 use crate::render;
@@ -47,6 +47,17 @@ pub struct RunArgs {
     /// Allow writing where read-only is the default.
     #[arg(long)]
     read_write: bool,
+    /// A value for a placeholder, as `name=value`, with quotes where SQL needs
+    /// them. Repeat for several. Without it, you are asked.
+    #[arg(
+        long = "param",
+        value_name = "NAME=VALUE",
+        conflicts_with = "no_params"
+    )]
+    params: Vec<String>,
+    /// Send `:name` and `${name}` to the database as written.
+    #[arg(long)]
+    no_params: bool,
     /// The file for `COPY … TO STDOUT` or `FROM STDIN`. Without it, you are
     /// asked.
     #[arg(long)]
@@ -59,6 +70,54 @@ fn language(dialect: Dialect) -> &'static str {
         Dialect::MySql => "MySQL",
         Dialect::Oracle => "Oracle SQL",
     }
+}
+
+/// A value for every name, from `--param` or else typed.
+fn parameter_values(
+    given: &[String],
+    statement: &str,
+    names: &[String],
+    interactive: bool,
+) -> Result<Vec<(String, Secret)>> {
+    let mut values = Vec::new();
+    for pair in given {
+        let (name, value) = pair.split_once('=').context("--param takes name=value")?;
+        anyhow::ensure!(
+            names.iter().any(|n| n == name),
+            "the statement has no placeholder {:?}",
+            render::line(name)
+        );
+        values.push((name.to_owned(), Secret::new(value)));
+    }
+    let missing: Vec<&String> = names
+        .iter()
+        .filter(|name| !values.iter().any(|(given, _)| given == *name))
+        .collect();
+    if missing.is_empty() {
+        return Ok(values);
+    }
+    anyhow::ensure!(
+        interactive,
+        "the statement needs values for {}: pass --param name=value, or --no-params to send it \
+         as written",
+        render::line(
+            &missing
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    );
+    eprintln!(
+        "{}\n\nValues are put in as typed: write text with quotes, as in 'Ann'. Empty cancels.",
+        render::block(statement)
+    );
+    for name in missing {
+        let value = ask(&format!("{} = ", render::line(name)))?;
+        anyhow::ensure!(!value.is_empty(), "no value given; nothing was run");
+        values.push((name.clone(), Secret::new(value)));
+    }
+    Ok(values)
 }
 
 /// Returns whether the statement succeeded.
@@ -140,18 +199,25 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         max_rows: settings.max_rows.unwrap_or(DEFAULT_MAX_ROWS),
         confirmed: None,
         copy_file: None,
+        parameters: if args.no_params {
+            Parameters::AsWritten
+        } else {
+            Parameters::Ask
+        },
     };
 
     let executable = std::env::current_exe()?;
     let mut daemon = Client::connect_or_start(paths, ClientKind::Cli, &executable).await?;
     let mut confirmed = None;
     let mut copy_file = None;
+    let mut parameters = request.parameters.clone();
     let execution = loop {
         let reply = request_with_password(&mut daemon, &name, source, interactive, |password| {
             let mut request = request.clone();
             request.connection.password = password;
             request.confirmed.clone_from(&confirmed);
             request.copy_file.clone_from(&copy_file);
+            request.parameters.clone_from(&parameters);
             Request::Execute(Box::new(request))
         })
         .await;
@@ -173,6 +239,14 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
                 ))?;
                 anyhow::ensure!(typed == name, "not confirmed; nothing was run");
                 confirmed = Some(statement);
+            }
+            Ok(Response::NeedsParameters { statement, names }) => {
+                anyhow::ensure!(
+                    parameters == Parameters::Ask && confirmed.is_none(),
+                    "the statement changed while you were answering; nothing was run"
+                );
+                let values = parameter_values(&args.params, &statement, &names, interactive)?;
+                parameters = Parameters::Filled { statement, values };
             }
             Ok(Response::NeedsFile {
                 statement,

@@ -25,8 +25,8 @@ use tokio::{io::AsyncReadExt as _, sync::Notify, time::Instant};
 use zed_db_drivers::{Canceller, Statement};
 use zed_db_proto::{
     AccessMode, ClientKind, Dialect, Envelope, ErrorCode, ExecuteRequest, Execution, Outcome,
-    PROTOCOL_VERSION, Request, Response, ResultInfo, RpcError, paths::Paths, read_frame,
-    write_frame,
+    PROTOCOL_VERSION, Parameters, Request, Response, ResultInfo, RpcError, paths::Paths,
+    read_frame, write_frame,
 };
 
 use crate::{
@@ -307,7 +307,26 @@ async fn execute(
     if client == ClientKind::Mcp && request.mode != AccessMode::ReadOnly {
         return Err(RpcError::new(ErrorCode::ReadOnly, "agents may only read"));
     }
-    let statement = resolve_statement(&request).await?;
+    let mut statement = resolve_statement(&request).await?;
+    // Filled in first, so everything below judges what will really run.
+    if request.parameters != Parameters::AsWritten {
+        let names = zed_db_sql_assist::parameter_names(&statement, request.dialect);
+        if !names.is_empty() {
+            let values = match &request.parameters {
+                Parameters::Filled {
+                    statement: asked,
+                    values,
+                } if *asked == statement => values,
+                _ => return Ok(Response::NeedsParameters { statement, names }),
+            };
+            let values: Vec<(String, String)> = values
+                .iter()
+                .map(|(name, value)| (name.clone(), value.expose().to_owned()))
+                .collect();
+            statement = zed_db_sql_assist::fill(&statement, request.dialect, &values)
+                .map_err(|why| RpcError::new(ErrorCode::Parameters, why))?;
+        }
+    }
     let classification = zed_db_sql_assist::classify(&statement, request.dialect);
     let exec_id = state.next_exec_id.fetch_add(1, Ordering::Relaxed);
     let source = request.connection.source.clone();

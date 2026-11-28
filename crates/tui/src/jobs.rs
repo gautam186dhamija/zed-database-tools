@@ -80,6 +80,7 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             max_rows: 1,
             confirmed: None,
             copy_file: None,
+            parameters: zed_db_proto::Parameters::AsWritten,
         })),
     }
 }

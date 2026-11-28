@@ -364,6 +364,7 @@ fn agents_read_within_limits_and_apart_from_the_user() {
         max_rows: 1,
         confirmed: None,
         copy_file: None,
+        parameters: zed_db_proto::Parameters::Ask,
     }));
     let refused = daemon_request(&sandbox, ClientKind::Mcp, request).unwrap_err();
     assert_eq!(
