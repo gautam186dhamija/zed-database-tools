@@ -151,6 +151,7 @@ fn the_protocol_and_which_sources_agents_see() {
             "describe_object",
             "find_join_path",
             "validate_sql",
+            "explain",
             "run_query"
         ]
     );
@@ -311,6 +312,20 @@ fn agents_read_within_limits_and_apart_from_the_user() {
         .join(" ");
     let (said, error) = agent.query(&format!("select count(*) {clause}"));
     assert!(!error, "{said}");
+    let (said, error) = agent.tool(
+        "explain",
+        json!({"source": "open", "sql": "select * from t_mcp.pets where id = 1"}),
+    );
+    assert!(
+        !error && said.contains("not run") && said.contains("Seq Scan on pets"),
+        "{said}"
+    );
+    let (said, error) = agent.tool(
+        "explain",
+        json!({"source": "open", "sql": "delete from t_mcp.pets"}),
+    );
+    assert!(error && said.contains("agents may only read"), "{said}");
+
     // Schema tools keep the same doors shut.
     let (said, error) = agent.tool("get_schema_summary", json!({"source": "private"}));
     assert!(error && said.contains("there is no source"), "{said}");
@@ -375,6 +390,7 @@ fn agents_read_within_limits_and_apart_from_the_user() {
         copy_file: None,
         parameters: zed_db_proto::Parameters::Ask,
         record: true,
+        explain: false,
     }));
     let refused = daemon_request(&sandbox, ClientKind::Mcp, request).unwrap_err();
     assert_eq!(

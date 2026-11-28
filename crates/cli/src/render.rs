@@ -144,6 +144,17 @@ fn plural(count: u64, word: &str) -> String {
     format!("{count} {word}{}", if count == 1 { "" } else { "s" })
 }
 
+/// One column of text answering an EXPLAIN, which is how PostgreSQL and
+/// MySQL's tree format send a plan.
+fn is_plan(execution: &Execution, result: &QueryResult) -> bool {
+    matches!(&result.columns[..], [only] if only.name == "QUERY PLAN" || only.name == "EXPLAIN")
+        && execution
+            .statement
+            .trim_start()
+            .get(..7)
+            .is_some_and(|word| word.eq_ignore_ascii_case("explain"))
+}
+
 /// Everything shown after a statement ran.
 pub fn execution(execution: &Execution) -> String {
     let mut out = String::new();
@@ -159,6 +170,13 @@ pub fn execution(execution: &Execution) -> String {
                 |count| format!("Done: {} affected", plural(count, "row")),
             );
             let _ = writeln!(out, "{done} · {} ms", execution.elapsed_ms);
+        }
+        Outcome::Rows(result) if is_plan(execution, result) => {
+            // A plan is a drawing: a table around it would flatten it.
+            for value in result.rows.iter().filter_map(|row| row.first()?.as_deref()) {
+                let _ = writeln!(out, "{}", block(value));
+            }
+            let _ = writeln!(out, "{} ms", execution.elapsed_ms);
         }
         Outcome::Rows(result) => {
             out.push_str(&table(result));

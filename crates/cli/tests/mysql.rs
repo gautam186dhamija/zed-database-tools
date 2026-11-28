@@ -348,3 +348,48 @@ fn complete_in_the_editor(sandbox: &Sandbox, s: &str) {
         "{joins:?}"
     );
 }
+
+#[test]
+fn a_plan_is_shown_without_running_the_statement() {
+    let Some(sandbox) = sandbox("t_cli_plan") else {
+        return;
+    };
+    for sql in [
+        "create table t_cli_plan.t (id int primary key, n int)",
+        "insert into t_cli_plan.t values (1, 1), (2, 2)",
+    ] {
+        assert!(run(&sandbox, sql, WRITE).ok, "{sql}");
+    }
+    // MySQL draws a tree; MariaDB and 5.7 answer with a table.
+    let ran = run(
+        &sandbox,
+        "select * from t_cli_plan.t where id = 1",
+        &["--explain"],
+    );
+    assert!(ran.ok, "{}", ran.out);
+    assert_has(&ran, "read-only");
+    assert_has(&ran, "EXPLAIN ");
+    // MySQL will not even plan a change in a read-only transaction; MariaDB
+    // may. Either way nothing changes.
+    for sql in [
+        "update t_cli_plan.t set n = 0 where n > 0",
+        "delete from t_cli_plan.t where id = 1",
+    ] {
+        let ran = run(&sandbox, sql, &["--explain"]);
+        assert!(
+            ran.ok || ran.out.contains("READ ONLY"),
+            "{sql}: {}",
+            ran.out
+        );
+    }
+    let ran = run(
+        &sandbox,
+        "select sum(n) as untouched, count(*) as kept from t_cli_plan.t",
+        &[],
+    );
+    assert_has(&ran, "        3 │    2");
+    // A statement with a mistake reports it.
+    let ran = run(&sandbox, "select nme from t_cli_plan.t", &["--explain"]);
+    assert!(!ran.ok);
+    assert_has(&ran, "Unknown column 'nme'");
+}

@@ -301,6 +301,19 @@ async fn handle(
     }
 }
 
+/// Whether the server answered a request for a plan with one.
+fn has_plan(outcome: &Outcome) -> bool {
+    match outcome {
+        // MySQL says this where it cannot draw a statement's tree.
+        Outcome::Rows(result) => !result.rows.iter().flatten().any(|value| {
+            value
+                .as_deref()
+                .is_some_and(|text| text.contains("<not executable by iterator executor>"))
+        }),
+        Outcome::Failed(_) => false,
+    }
+}
+
 /// Logs never contain SQL, values or server messages: any of them can hold secrets.
 async fn execute(
     request: ExecuteRequest,
@@ -349,6 +362,20 @@ async fn execute(
                 .map_err(|why| RpcError::new(ErrorCode::Parameters, why))?;
         }
     }
+    // What to send: the statement itself, or ways to ask for its plan.
+    let mut attempts = if request.explain {
+        if request.mode != AccessMode::ReadOnly {
+            return Err(RpcError::new(
+                ErrorCode::Unsupported,
+                "a plan is shown by a read-only run",
+            ));
+        }
+        zed_db_sql_assist::explain_statements(&statement, request.dialect)
+            .map_err(|why| RpcError::new(ErrorCode::Unsupported, why))?
+    } else {
+        vec![statement]
+    };
+    let mut statement = attempts.remove(0);
     let classification = zed_db_sql_assist::classify(&statement, request.dialect);
     let exec_id = state.next_exec_id.fetch_add(1, Ordering::Relaxed);
     let source = request.connection.source.clone();
@@ -418,37 +445,49 @@ async fn execute(
     };
 
     let started = Instant::now();
-    let executed = state
-        .sessions
-        .execute(
-            request.connection,
-            mode,
-            request.path,
-            Work {
-                statement: Statement {
-                    sql: &statement,
-                    kind: classification.kind,
-                    max_rows: results::MAX_ROWS,
-                    max_bytes: results::MAX_BYTES,
+    let mut connection = request.connection;
+    let executed = loop {
+        // Only a plan has another way to ask.
+        let again = (!attempts.is_empty()).then(|| connection.clone());
+        let executed = state
+            .sessions
+            .execute(
+                connection,
+                mode,
+                path.clone(),
+                Work {
+                    statement: Statement {
+                        sql: &statement,
+                        kind: classification.kind,
+                        max_rows: results::MAX_ROWS,
+                        max_bytes: results::MAX_BYTES,
+                    },
+                    copy: copy.clone(),
+                    changes_schema: matches!(
+                        classification.verb.as_str(),
+                        "CREATE"
+                            | "ALTER"
+                            | "DROP"
+                            | "RENAME"
+                            | "COMMENT"
+                            | "GRANT"
+                            | "REVOKE"
+                            | "DO"
+                            | "CALL"
+                    ),
                 },
-                copy,
-                changes_schema: matches!(
-                    classification.verb.as_str(),
-                    "CREATE"
-                        | "ALTER"
-                        | "DROP"
-                        | "RENAME"
-                        | "COMMENT"
-                        | "GRANT"
-                        | "REVOKE"
-                        | "DO"
-                        | "CALL"
-                ),
-            },
-            canceller,
-        )
-        .await
-        .inspect_err(|error| tracing::warn!(exec_id, code = ?error.code, "execute failed"))?;
+                canceller,
+            )
+            .await
+            .inspect_err(|error| tracing::warn!(exec_id, code = ?error.code, "execute failed"))?;
+        match again {
+            Some(next) if !has_plan(&executed.outcome) => {
+                connection = next;
+                statement = attempts.remove(0);
+            }
+            _ => break executed,
+        }
+    };
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match &executed.outcome {
         Outcome::Rows(rows) => {

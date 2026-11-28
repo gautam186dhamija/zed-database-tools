@@ -83,6 +83,7 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             parameters: zed_db_proto::Parameters::AsWritten,
             // Opening a table is browsing, not something to find again.
             record: false,
+            explain: false,
         })),
     }
 }

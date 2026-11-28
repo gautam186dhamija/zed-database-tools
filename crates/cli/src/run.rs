@@ -45,6 +45,9 @@ pub struct RunArgs {
     source: Option<String>,
     #[arg(long, conflicts_with = "read_write")]
     read_only: bool,
+    /// Show how the server would run the statement, without running it.
+    #[arg(long, conflicts_with = "read_write")]
+    explain: bool,
     /// Allow writing where read-only is the default.
     #[arg(long)]
     read_write: bool,
@@ -168,7 +171,8 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
     let access = access::decide(
         source,
         Requested {
-            read_only: args.read_only,
+            // A plan never needs to write.
+            read_only: args.read_only || args.explain,
             read_write: args.read_write,
             header: header.mode,
             interactive,
@@ -205,7 +209,9 @@ pub async fn run(paths: &Paths, args: RunArgs) -> Result<bool> {
         } else {
             Parameters::Ask
         },
-        record: settings.history.unwrap_or(true),
+        // A plan runs nothing worth finding again.
+        record: settings.history.unwrap_or(true) && !args.explain,
+        explain: args.explain,
     };
 
     let executable = std::env::current_exe()?;

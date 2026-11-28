@@ -144,7 +144,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E6-04 · Transactions: modes, commit/rollback, tx-state events, Oracle DDL warning** · 2d · E6-01 — AC: C07, C08, A23.
   **Status:** PostgreSQL transactions work across runs. **Missing:** modes, events, Oracle warning.
 - [ ] **E6-05 · Server output collection** (NOTICE / WARNINGS / DBMS_OUTPUT) · 1d · E6-01 — AC: C09.
-- [ ] **E6-06 · Explain (3 dialects → PlanNode tree)** · 3d · E6-01 — AC: C13.
+- [~] **E6-06 · Explain (3 dialects → PlanNode tree)** · 3d · E6-01 — AC: C13.
+  **Status:** The server's own plan text for PostgreSQL and MySQL, from a task, `--explain` or the agents' `explain` tool; never runs the statement. **Missing:** a parsed plan tree and Plan tab, Oracle, plans of changes on MySQL.
 - [x] **E6-07 · History store** · 1d · E6-01 — AC: C11.
   **Status:** A private JSON-lines file of about 4 MB at most, in place of SQLite. Statements as written, with a word list that withholds likely secrets; `zed-db history`; can be turned off ([guide](docs/postgresql.md#history)).
 - [~] **E6-08 · `zed-db run` CLI** · 1d · E6-02
@@ -201,7 +202,7 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [~] **E8-03 · Schema tools:** `list_sources`, `get_schema_summary` (token budget + focus ranking), `search_schema`, `describe_object`, `find_join_path` · 4d · E3-04 — AC: L02. A summary of 5k tables fits within `budget_tokens` ±10%.
   **Status:** All five tools; a 5,000-table summary fills 90–100% of its budget (measured as four characters per token, not with a tokenizer). Tried on PostgreSQL only. **Missing:** DDL in `describe_object`, searching all sources at once.
 - [~] **E8-04 · Agent sessions + `run_query`/`explain`/`validate_sql` with limits and actionable errors** · 3d · E10-03, E6-01 — AC: L03, L04.
-  **Status:** `run_query` and `validate_sql`: opt-in per source, read-only, one statement, row and time limits, separate sessions, cancellation. **Missing:** `explain`, resolving names in `validate_sql`, hints in errors, row estimates.
+  **Status:** `run_query`, `explain` and `validate_sql`: opt-in per source, read-only, one statement, row and time limits, separate sessions, cancellation. **Missing:** resolving names in `validate_sql`, hints in errors, row estimates.
 - [ ] **E8-05 · Policy engine:** access levels, allow/deny, cost guard via EXPLAIN, rate budgets · 3d · E8-04 — AC: L05. Prod can never be `read-write` for agents.
 - [ ] **E8-06 · Masking (rule-based) on agent-routed rows** · 2d · E8-04 — AC: L06 (P1). Masked values never reach MCP output (test).
 - [ ] **E8-07 · Propose → dry-run → approval queue** (PG/MySQL DML) + `get_proposal`/`wait_for_approval` · 4d · E8-05 — AC: L07. Dry-run always rolls back. Agents cannot approve.

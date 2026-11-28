@@ -2,7 +2,7 @@
 
 `zed-db mcp` lets an agent list your databases, look up their structure and run **read-only** queries.
 
-**Not yet:** `explain`, data masking, writes through your approval,
+**Not yet:** data masking, writes through your approval,
 an audit log, and setup from inside the Zed extension. **Not yet tried** with Zed's agent, Claude Code or any other
 real client: it is tested with a test client that speaks the protocol.
 
@@ -47,6 +47,7 @@ claude mcp add database-tools -- zed-db mcp
 | `describe_object` | One table or view with indexes, constraints, triggers and the tables referring to it; or a function |
 | `find_join_path` | The shortest chain of foreign keys between two tables, as `JOIN` clauses |
 | `validate_sql` | Whether `run_query` would accept a statement. Does not connect, so it does not check names or syntax |
+| `explain` | How the server would run one reading statement, without running it. Not for Oracle |
 | `run_query` | Runs one read-only statement; returns up to `max_rows` rows as a table, long values cut |
 
 The schema is read once and cached, shared with completion and the explorer. An agent passes `"refresh": true` to

@@ -119,6 +119,13 @@ From a shell: `--param customer=7 --param "status='open'"`. If your SQL uses `:n
 `zed-db run --no-params`. Left alone: `::` casts, `:=`, anything in quotes or comments, `a[lo:hi]` slices, Oracle's
 `:new`, `:old` and `:parent`, and `?` and `$1`. This works the same on MySQL and Oracle. Values are not remembered.
 
+### Showing the plan
+Select the statement and run the task **Database: explain statement** (or `zed-db run --explain`). You see how the
+server would run it; **the statement is not run**, and the run is always read-only, so it also works for a `DELETE`
+on a production source. This runs plain `EXPLAIN`. For measured timings, write `EXPLAIN ANALYZE …` yourself, which
+**does run** the statement. On [MySQL](mysql.md#showing-the-plan) only queries can be explained this way. Not yet for
+Oracle. There is no plan view in the grid, only the server's own text.
+
 ### History
 Statements you run are remembered, on every database. Press **R** in `zed-db ui` to browse them (Enter shows one,
 `y` copies it, `/` searches), or use a terminal:

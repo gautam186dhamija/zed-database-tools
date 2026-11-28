@@ -1121,6 +1121,7 @@ fn changing_every_row_takes_a_confirmation_of_that_very_statement() {
             copy_file: None,
             parameters: zed_db_proto::Parameters::Ask,
             record: true,
+            explain: false,
         }));
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1428,4 +1429,50 @@ fn statements_are_remembered_without_secrets_or_values() {
     let shown = history(&[]);
     assert!(shown.contains("still recorded"), "{shown}");
     assert!(!shown.contains("unrecorded"), "{shown}");
+}
+
+#[test]
+fn a_plan_is_shown_without_running_the_statement() {
+    let Some(db) = Database::new("t_plan") else {
+        return;
+    };
+    db.write("create table t_plan.t (id int)");
+    db.write("insert into t_plan.t values (1), (2)");
+    let explain = |sql: &str| db.run_in(&db.file, sql, &["--explain"]);
+    let ran = explain("delete from t_plan.t where id = :id");
+    assert!(!ran.ok && ran.out.contains("needs values"), "{}", ran.out);
+    let ran = db.run_in(
+        &db.file,
+        "delete from t_plan.t where id = :id",
+        &["--explain", "--param", "id=1"],
+    );
+    assert!(ran.ok, "{}\n{}", ran.out, db.sandbox.daemon_log());
+    // Drawn as the server drew it, without a table around it.
+    assert!(ran.out.contains("\nDelete on t "), "{}", ran.out);
+    assert!(ran.out.contains("\n  ->  Seq Scan on t "), "{}", ran.out);
+    assert!(
+        db.read("select count(*) as kept from t_plan.t")
+            .out
+            .contains("   2")
+    );
+    for sql in [
+        "explain analyze delete from t_plan.t",
+        "analyze delete from t_plan.t",
+        "(analyze) delete from t_plan.t",
+        "select 1; delete from t_plan.t",
+    ] {
+        let ran = explain(sql);
+        assert!(!ran.ok, "{sql}: {}", ran.out);
+    }
+    assert!(
+        db.read("select count(*) as kept from t_plan.t")
+            .out
+            .contains("   2")
+    );
+    let ran = db.run_in(&db.file, "select 1", &["--explain", "--read-write"]);
+    assert!(
+        !ran.ok && ran.out.contains("cannot be used with"),
+        "{}",
+        ran.out
+    );
 }

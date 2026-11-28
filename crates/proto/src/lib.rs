@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Bump on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Largest frame accepted from a peer.
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
@@ -123,6 +123,9 @@ pub struct ExecuteRequest {
     pub parameters: Parameters,
     /// Whether to remember the statement. Agents' statements always are.
     pub record: bool,
+    /// Show how the server would run the statement, without running it. Only
+    /// with [`AccessMode::ReadOnly`].
+    pub explain: bool,
 }
 
 /// What to do about placeholders such as `:name` in the statement.
@@ -324,6 +327,7 @@ mod tests {
                     copy_file: None,
                     parameters: Parameters::Ask,
                     record: true,
+                    explain: false,
                 })),
             },
             Envelope::Response {

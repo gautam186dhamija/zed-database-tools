@@ -197,3 +197,13 @@ Run `zed-db daemon stop` after installing.
 | 16.3 | `/` and a word from one statement | Only matching entries | |
 | 16.4 | ▶ `CREATE ROLE tmp PASSWORD 'x';` with the write task | Its history entry says it was not kept | |
 | 16.5 | Run `zed-db history --limit 5` | The same statements, newest last | |
+
+## Feature 17 — Showing the plan (the explain pull request)
+Reinstall the extension for the new task, and run `zed-db daemon stop`.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 17.1 | In `demo.pgsql`, select a query and run **Database: explain statement** | The plan as the server draws it | |
+| 17.2 | The same for a `DELETE` | A plan; the rows are still there | |
+| 17.3 | The same for `EXPLAIN ANALYZE SELECT 1` | Refused: it is already an EXPLAIN | |
+| 17.4 | In `demo.mysql`, explain a query | A plan | |

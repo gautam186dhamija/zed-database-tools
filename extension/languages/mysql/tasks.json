@@ -19,6 +19,15 @@
     "reveal": "always"
   },
   {
+    "label": "Database: explain statement",
+    "command": "zed-db",
+    "args": ["run", "--explain"],
+    "save": "current",
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false,
+    "reveal": "always"
+  },
+  {
     "label": "Database: open results grid",
     "command": "zed-db",
     "args": ["ui"],

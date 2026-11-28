@@ -49,3 +49,9 @@ that has only `SELECT`.
 ## Parameters
 `:name` and `${name}` ask for a value when you run a statement, as
 [on PostgreSQL](postgresql.md#parameters).
+
+## Showing the plan
+As [on PostgreSQL](postgresql.md#showing-the-plan), with these differences. MySQL 8.0.18 or later draws a tree; older
+servers and MariaDB answer with a table. **MySQL refuses to plan an `UPDATE` or `DELETE` in a read-only
+transaction** (error 1792), and zed-db does not open a writable one for it. Run `EXPLAIN UPDATE …` yourself with the
+write task if you need that.
