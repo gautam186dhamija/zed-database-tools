@@ -41,8 +41,12 @@ use zed_db_proto::{
 
 use crate::{DriverError, tls};
 
-/// Longest value returned, in bytes.
-const MAX_VALUE_LEN: usize = 4096;
+/// Longest value kept, in bytes.
+const MAX_VALUE_LEN: usize = 1024 * 1024;
+/// Once a row's values add up to this, the rest are cut short, so that any one
+/// row fits in a reply.
+const MAX_ROW_BYTES: usize = 8 * 1024 * 1024;
+const SHORT_VALUE_LEN: usize = 4096;
 const MAX_NOTICES: usize = 100;
 
 /// Takes the snapshot that stops the transaction being made read-write. The
@@ -203,6 +207,7 @@ impl Session {
             rows: Vec::new(),
             total_rows: 0,
             affected: None,
+            cut_values: 0,
         };
         let mut bytes = 0;
         let mut stream = pin!(self.client.simple_query_raw(statement.sql).await?);
@@ -213,9 +218,20 @@ impl Session {
                     // Excess rows are still read, to keep the connection usable.
                     if result.rows.len() < statement.max_rows && bytes < statement.max_bytes {
                         let mut values = Vec::with_capacity(row.len());
+                        let mut row_bytes = 0;
                         for index in 0..row.len() {
-                            let value = row.try_get(index)?.map(shorten);
-                            bytes += value.as_ref().map_or(1, String::len);
+                            let limit = if row_bytes < MAX_ROW_BYTES {
+                                MAX_VALUE_LEN
+                            } else {
+                                SHORT_VALUE_LEN
+                            };
+                            let value = row.try_get(index)?.map(|value| {
+                                result.cut_values += u64::from(value.len() > limit);
+                                shorten(value, limit)
+                            });
+                            let size = value.as_ref().map_or(1, String::len);
+                            row_bytes += size;
+                            bytes += size;
                             values.push(value);
                         }
                         result.rows.push(values);
@@ -374,11 +390,11 @@ fn database_error(error: &tokio_postgres::Error) -> Option<DatabaseError> {
     })
 }
 
-fn shorten(value: &str) -> String {
-    if value.len() <= MAX_VALUE_LEN {
+fn shorten(value: &str, limit: usize) -> String {
+    if value.len() <= limit {
         return value.to_owned();
     }
-    let mut end = MAX_VALUE_LEN;
+    let mut end = limit;
     while !value.is_char_boundary(end) {
         end -= 1;
     }

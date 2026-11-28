@@ -215,6 +215,7 @@ mod tests {
                     vec![Some("100".into()), None],
                 ],
                 total_rows: 9,
+                cut_values: 0,
                 affected: None,
             }),
             "select",

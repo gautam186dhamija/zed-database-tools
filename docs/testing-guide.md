@@ -38,3 +38,21 @@ Run feature 1.2 first, so the tables exist and the schema is loaded. Press `ctrl
 | 3.5 | `SELECT * FROM orders o JOIN payments p ON \|` | `p.order_id = o.id` | |
 | 3.6 | `SELECT 'FROM \|'` | No table suggestions | |
 | 3.7 | Delete the new lines | | |
+
+## Feature 4 — Results grid (the grid pull request)
+Reinstall `zed-db`, run `zed-db daemon stop`, and reinstall the dev extension so the new task appears.
+Open the grid: **task: spawn** → **Database: open results grid**.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 4.1 | ▶ `SELECT n, md5(n::text), CASE WHEN n % 3 > 0 THEN 'item ' \|\| n END AS label, jsonb_build_object('n', n) AS data FROM generate_series(1, 50000) n;` | A tab with 50,000 rows; scrolling stays smooth | |
+| 4.2 | `G`, `g`, `PageDown`, arrows | Moves as expected, colours match your theme | |
+| 4.3 | `s` twice on `n` | Sorted down, showing the top | |
+| 4.4 | `/` type `item 4999`, `enter`, then `esc` | Filters, then clears | |
+| 4.5 | `shift-down` a few times on `n` | Sum and average in the status line | |
+| 4.6 | `y`, then paste into a file | **The clipboard has the cells** (this depends on Zed's terminal; please report) | |
+| 4.7 | `Y` then `j`, paste | JSON | |
+| 4.8 | `v` on `data`, then `t` | Indented JSON; the row as a list | |
+| 4.9 | `ctrl-e`, `c`, `enter`; repeat | Saves `result.csv`; the second time refuses to replace it | |
+| 4.10 | `p`, then ▶ `SELECT 1` | The pinned tab stays; a second tab appears | |
+| 4.11 | `ctrl-c` or `q` | The terminal returns to normal | |

@@ -97,6 +97,8 @@ pub struct QueryResult {
     pub total_rows: u64,
     /// The row count the server reported for a statement without a result set.
     pub affected: Option<u64>,
+    /// Values too long to keep whole. Each ends in `…`.
+    pub cut_values: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +153,7 @@ pub struct ResultInfo {
     /// Rows the server returned, which may be more.
     pub total_rows: u64,
     pub elapsed_ms: u64,
+    pub cut_values: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

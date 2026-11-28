@@ -372,6 +372,7 @@ async fn execute(
             columns: rows.columns.clone(),
             held_rows: held.len() as u64,
             total_rows: rows.total_rows,
+            cut_values: rows.cut_values,
             elapsed_ms,
         };
         state.results.add(info, held);

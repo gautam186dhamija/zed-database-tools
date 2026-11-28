@@ -1,7 +1,7 @@
 # Using PostgreSQL
 
 What works today: running one statement at a time from a `.pgsql` file with ▶, in Zed's task terminal.
-Table and column [completion](#5-completion) works too. An explorer, a results grid, SSH tunnels and the system keyring are **not built yet**.
+Table and column [completion](#5-completion) and a [results grid](#6-results-grid) work too. An explorer, SSH tunnels and the system keyring are **not built yet**.
 
 ## 1. Define a data source
 In your Zed settings (`zed: open settings file`):
@@ -64,7 +64,7 @@ Click ▶. A password you type is asked for once per session.
 - The daemon stays running while a transaction is open. `zed-db daemon status` lists sessions. `zed-db daemon stop` rolls open transactions back.
 - Stopping the task cancels the running statement.
 - Run one statement at a time: the server rejects several in one run. `COPY` is not supported yet.
-- Results show up to `max_rows` rows. Very long values are shortened.
+- The terminal shows up to `max_rows` rows, with long values shortened. The daemon keeps up to 100,000 rows and values up to 1 MB.
 
 ## 4. Read-only
 A run is read-only when any of these applies: `read_only: true`, `--read-only`, `mode=ro` in the header,
@@ -97,3 +97,24 @@ Run that after changes made by other tools. If completion shows only keywords, t
 also visible outside it. Schema completion is PostgreSQL only.
 
 The cached copy holds names, types and comments (no rows), in a file only your user can read, under `catalog/` next to the daemon log.
+
+## 6. Results grid
+In a SQL file, open the command palette → **task: spawn** → **Database: open results grid** (or run `zed-db ui`
+in any terminal panel). Leave it open: each ▶ with a result adds or refreshes a tab for that file.
+
+| Key | Action |
+|-----|--------|
+| arrows or `hjkl` | Move (`g`/`G` first and last row, `Home`/`End` first and last column) |
+| `shift` + move | Select; the status line shows count, sum, average, minimum and maximum |
+| `tab` · `p` · `x` | Next result · pin it · close it |
+| `s` · `/` | Sort by the column · search rows |
+| `-` `=` · `<` `>` | Hide a column, show all · narrower, wider |
+| `v` or `enter` · `t` | View the whole value · view the row as a record |
+| `y` · `Y` | Copy · copy as TSV, CSV, JSON, SQL INSERT, Markdown or HTML |
+| `ctrl-e` | Export the rows and columns shown to a new file |
+| `?` · `q` | Help · quit |
+
+Copying asks the terminal to set the clipboard. Exported file names are relative to the folder the grid
+started in. Sorting and search work on the rows kept by the daemon (up to 100,000); they do not query the
+database again. Results live in memory only and disappear when the daemon exits (after 10 idle minutes;
+an open grid keeps it running).

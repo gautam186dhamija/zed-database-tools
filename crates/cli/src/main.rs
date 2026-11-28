@@ -28,6 +28,8 @@ enum Command {
     Lsp,
     /// Run the statement at the cursor (used by Zed tasks).
     Run(run::RunArgs),
+    /// Show results in a grid (run it in a terminal panel).
+    Ui,
     /// Load tables and columns for completion.
     Schema(run::SchemaArgs),
     /// List the data sources visible from the current directory.
@@ -85,6 +87,7 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
             Ok(())
         }
         Command::Sources => sources(),
+        Command::Ui => zed_db_tui::run(&paths).await,
         Command::Schema(args) => run::schema(&paths, args).await,
         Command::SelfCheck => {
             println!("zed-db {}", env!("CARGO_PKG_VERSION"));

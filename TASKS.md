@@ -146,19 +146,27 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 - [ ] **E6-12 · Confirmed writes from ▶ on read-only-by-default sources** (design first: how to choose it in Zed, and how a transaction keeps its mode across clicks) · 1d · E6-02 — AC: needs typed confirmation. A file's contents alone can never allow it. `read_only: true` sources stay locked.
 
 ### Epic E7 · TUI (M3–M4)
-- [ ] **E7-01 · TUI shell** (tabs, header, status line, palette `ctrl-p`, overlays, theme-safe colours lint) · 3d · E1-03
-- [ ] **E7-02 · Results grid** (virtual rows/cols, widths, sticky header/row numbers, formats) · 5d · E7-01, E6-03 — AC: E01, E21, E22, E12 (hide/resize), smooth scrolling over 1M rows.
-- [ ] **E7-03 · Multiple result tabs, pin** · 1d · E7-02 — AC: C05, C17.
-- [ ] **E7-04 · Filter bar (WHERE/ORDER BY), sort, quick search** · 2d · E7-02 — AC: E02–E04.
-- [ ] **E7-05 · Selection, aggregates, copy-as (TSV/CSV/JSON/SQL/MD/HTML, OSC 52)** · 2d · E7-02 — AC: E13, E14.
+- [~] **E7-01 · TUI shell** (tabs, header, status line, palette `ctrl-p`, overlays, theme-safe colours lint) · 3d · E1-03
+  **Status:** Header, result tabs, status line, help overlay; only the 16 theme colours (tested). **Missing:** command palette, the other tabs, connection mode badge.
+- [~] **E7-02 · Results grid** (virtual rows/cols, widths, sticky header/row numbers, formats) · 5d · E7-01, E6-03 — AC: E01, E21, E22, E12 (hide/resize), smooth scrolling over 1M rows.
+  **Status:** Only rows in view are drawn; sticky header and row numbers; hide and resize; numbers right-aligned and never cut by default. Tried on 100k PostgreSQL rows (46 MB). **Missing:** display format settings, saved widths, column scrolling by character, 1M rows (the daemon keeps 100k).
+- [~] **E7-03 · Multiple result tabs, pin** · 1d · E7-02 — AC: C05, C17.
+  **Status:** A tab per file, reused unless pinned; at most 10. **Missing:** several result sets from running a whole file or selection (▶ runs one statement).
+- [~] **E7-04 · Filter bar (WHERE/ORDER BY), sort, quick search** · 2d · E7-02 — AC: E02–E04.
+  **Status:** Local sort and quick search. **Missing:** WHERE / ORDER BY bar and server-side sort.
+- [~] **E7-05 · Selection, aggregates, copy-as (TSV/CSV/JSON/SQL/MD/HTML, OSC 52)** · 2d · E7-02 — AC: E13, E14.
+  **Status:** Block selection, count/sum/avg/min/max, copy as TSV/CSV/JSON/SQL INSERT/Markdown/HTML through OSC 52. **Missing:** a fallback where the terminal lacks OSC 52 (not yet checked in Zed); INSERT uses the placeholder `my_table`.
 - [ ] **E7-06 · Cell editing, add/clone/delete rows, pending colours** · 4d · E7-02 — AC: E05, E06, E07.
 - [ ] **E7-07 · DML preview + apply + per-row errors** · 2d · E7-06, E6-01 — AC: E07, E08.
-- [ ] **E7-08 · Value viewer + "edit in Zed" round trip** · 2d · E7-02 — AC: E09.
-- [ ] **E7-09 · Record view** · 1d · E7-02 — AC: E10.
+- [~] **E7-08 · Value viewer + "edit in Zed" round trip** · 2d · E7-02 — AC: E09.
+  **Status:** Value viewer with indented JSON. **Missing:** "edit in Zed".
+- [x] **E7-09 · Record view** · 1d · E7-02 — AC: E10.
+  **Status:** Record view.
 - [ ] **E7-10 · Output, Plan, History, Sessions tabs** · 3d · E6-05..07 — AC: C09, C11, C13, H01.
 - [ ] **E7-11 · Explorer (tree, filter, kinds, groups, actions)** · 4d · E3-04 — AC: B01–B09, B14, B16, A25.
 - [ ] **E7-12 · Drop/truncate with confirmation; SQL generator** · 1d · E7-11 — AC: F04 (P1 part), F07.
-- [ ] **E7-13 · Export to file (CSV/TSV/JSON/SQL/MD) with progress & cancel** · 2d · E6-03 — AC: E17.
+- [~] **E7-13 · Export to file (CSV/TSV/JSON/SQL/MD) with progress & cancel** · 2d · E6-03 — AC: E17.
+  **Status:** Exports the rows and columns shown to a new file (never replaces one). **Missing:** progress and cancel, exporting rows beyond those kept.
 - [ ] **E7-14 · `zed-db source add` wizard (comment-preserving JSONC write)** · 3d · E7-01 — AC: A02, A04.
 - [ ] **E7-15 · Theme verification across 6 themes, 80×20 layout** · 1d · E7-02..11
 

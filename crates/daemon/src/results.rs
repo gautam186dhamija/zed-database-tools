@@ -105,6 +105,7 @@ mod tests {
             columns: Vec::new(),
             held_rows,
             total_rows: held_rows,
+            cut_values: 0,
             elapsed_ms: 0,
         };
         results.add(info, rows);

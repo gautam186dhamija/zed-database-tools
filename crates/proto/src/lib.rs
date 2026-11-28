@@ -262,6 +262,7 @@ mod tests {
                         }],
                         rows: vec![vec![None], vec![Some("é".into())]],
                         total_rows: 2,
+                        cut_values: 0,
                         affected: None,
                     }),
                     notices: vec![],

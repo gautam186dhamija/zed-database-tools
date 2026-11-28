@@ -33,6 +33,7 @@ zed-db-daemon = { path = "crates/daemon" }
 zed-db-lsp = { path = "crates/lsp" }
 zed-db-proto = { path = "crates/proto" }
 zed-db-sql-assist = { path = "crates/sql_assist" }
+zed-db-tui = { path = "crates/tui" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

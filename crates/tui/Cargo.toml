@@ -7,6 +7,16 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+base64 = "0.23.1"
+crossterm = "0.29"
+ratatui = "0.30"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+unicode-width = "0.2.3"
+zed-db-client-core.workspace = true
+zed-db-proto.workspace = true
 
 [lints]
 workspace = true

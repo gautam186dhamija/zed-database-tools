@@ -17,6 +17,7 @@ zed-db-client-core.workspace = true
 zed-db-daemon.workspace = true
 zed-db-lsp.workspace = true
 zed-db-proto.workspace = true
+zed-db-tui.workspace = true
 
 [dev-dependencies]
 interprocess.workspace = true
