@@ -594,11 +594,12 @@ fn the_catalog_describes_tables_keys_and_comments() {
         db.write(&sql);
     }
 
+    // The catalog reloads while these run, so wait for the last one.
     let found = wait_for_catalog(&db, |catalog| {
         catalog
-            .relations
+            .objects
             .iter()
-            .any(|r| r.schema == *s && r.name == "parts")
+            .any(|o| o.schema == *s && o.name == "tidy")
     });
     assert!(found.schemas.contains(s));
     assert!(found.search_path.contains(&"public".to_owned()));
