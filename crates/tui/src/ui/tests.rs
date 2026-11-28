@@ -10,6 +10,7 @@ fn info(exec_id: u64, path: &str, rows: u64) -> ResultInfo {
         type_name: type_name.into(),
     };
     ResultInfo {
+        dialect: zed_db_proto::Dialect::Postgres,
         exec_id,
         source: "local".into(),
         path: path.into(),
@@ -308,7 +309,7 @@ mod explorer {
                 "shop",
                 json!({"driver": "postgres", "user": "u", "group": "Work"}),
             ),
-            ("legacy", json!({"driver": "mysql", "user": "u"})),
+            ("legacy", json!({"driver": "oracle", "user": "u"})),
         ] {
             let definition = serde_json::from_value(definition).unwrap();
             settings
@@ -365,7 +366,8 @@ mod explorer {
         assert_eq!(labels(&app), ["Work", "  shop", "legacy", "local"]);
         go(&mut app, "local");
         press(&mut app, KeyCode::Right);
-        assert_eq!(labels(&app)[4..], ["  empty", "  public"]);
+        // The schema on the search path comes first.
+        assert_eq!(labels(&app)[4..], ["  public", "  empty"]);
         go(&mut app, "public");
         press(&mut app, KeyCode::Right);
         go(&mut app, "tables");
@@ -483,11 +485,11 @@ mod explorer {
     }
 
     #[test]
-    fn only_postgres_can_be_loaded_and_nothing_panics_when_empty() {
+    fn oracle_cannot_be_loaded_and_nothing_panics_when_empty() {
         let mut app = open_explorer();
         go(&mut app, "legacy");
         assert_eq!(keys(&mut app, "r"), None);
-        assert!(screen(&mut app).contains("only PostgreSQL"));
+        assert!(screen(&mut app).contains("Oracle schemas cannot be loaded yet"));
         keys(&mut app, "/nothing at all");
         press(&mut app, KeyCode::Enter);
         app.explorer.sources.clear();

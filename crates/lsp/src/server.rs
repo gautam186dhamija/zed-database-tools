@@ -51,10 +51,10 @@ fn item_kind(kind: zed_db_sql_assist::Kind) -> CompletionItemKind {
 }
 
 impl Backend {
-    async fn catalog(&self, uri: &Uri, text: &str) -> Option<Arc<Catalog>> {
+    async fn catalog(&self, uri: &Uri, text: &str, dialect: Dialect) -> Option<Arc<Catalog>> {
         let file = uri.to_file_path()?;
         let workspace = self.workspace.read().await.clone();
-        let (catalog, problem) = match schema::key_for(&file, text, workspace.as_deref()) {
+        let (catalog, problem) = match schema::key_for(&file, text, workspace.as_deref(), dialect) {
             Err(problem) => (None, Some(problem)),
             Ok(key) => match self.catalogs.get(&self.paths, &key).await {
                 Some(catalog) => (Some(catalog), None),
@@ -215,10 +215,10 @@ impl LanguageServer for Backend {
         else {
             return Ok(None);
         };
-        let catalog = if dialect == Dialect::Postgres {
-            self.catalog(&at.text_document.uri, &text).await
-        } else {
+        let catalog = if dialect == Dialect::Oracle {
             None
+        } else {
+            self.catalog(&at.text_document.uri, &text, dialect).await
         };
         let offset = position::offset(&text, at.position);
         let completion = zed_db_sql_assist::complete(&text, offset, dialect, catalog.as_deref());
@@ -226,7 +226,8 @@ impl LanguageServer for Backend {
             position::position(&text, completion.replace.start),
             position::position(&text, completion.replace.end),
         );
-        let quoted = text[completion.replace.clone()].starts_with('"');
+        let mark = if dialect == Dialect::MySql { '`' } else { '"' };
+        let quoted = text[completion.replace.clone()].starts_with(mark);
         let items = completion
             .items
             .into_iter()
@@ -234,7 +235,7 @@ impl LanguageServer for Backend {
             .map(|(index, item)| CompletionItem {
                 // The editor filters against this using the replaced text.
                 filter_text: Some(if quoted {
-                    format!("\"{}\"", item.label)
+                    format!("{mark}{}{mark}", item.label)
                 } else {
                     item.label.clone()
                 }),

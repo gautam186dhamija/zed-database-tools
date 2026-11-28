@@ -7,7 +7,7 @@ mod names;
 mod tests;
 
 pub use names::quote as quote_identifier;
-use std::{collections::HashMap, ops::Range};
+use std::{borrow::Cow, collections::HashMap, ops::Range};
 
 use zed_db_proto::{Catalog, Dialect, ForeignKey, Relation, RelationKind};
 
@@ -68,9 +68,9 @@ pub fn complete(
         prefix: context.prefix.to_lowercase(),
         items: Vec::new(),
     };
-    let catalog = catalog.filter(|_| dialect == Dialect::Postgres);
+    let catalog = catalog.filter(|_| dialect != Dialect::Oracle);
     match catalog {
-        Some(catalog) => Completer::new(catalog, &context).collect(&mut found),
+        Some(catalog) => Completer::new(catalog, &context, dialect).collect(&mut found),
         None => found.keywords(dialect, &context.prefix),
     }
 
@@ -230,21 +230,35 @@ fn qualifier(before: &[Part]) -> Vec<&str> {
 struct Completer<'a> {
     catalog: &'a Catalog,
     context: &'a Context,
+    dialect: Dialect,
     /// Relations by name. Without it, listing tables is quadratic.
-    by_name: HashMap<&'a str, Vec<&'a Relation>>,
+    by_name: HashMap<Cow<'a, str>, Vec<&'a Relation>>,
 }
 
 impl<'a> Completer<'a> {
-    fn new(catalog: &'a Catalog, context: &'a Context) -> Self {
-        let mut by_name: HashMap<&str, Vec<&Relation>> = HashMap::new();
+    fn new(catalog: &'a Catalog, context: &'a Context, dialect: Dialect) -> Self {
+        let mut by_name: HashMap<Cow<'a, str>, Vec<&'a Relation>> = HashMap::new();
         for relation in &catalog.relations {
-            by_name.entry(&relation.name).or_default().push(relation);
+            by_name
+                .entry(fold(&relation.name, dialect))
+                .or_default()
+                .push(relation);
         }
         Self {
             catalog,
             context,
+            dialect,
             by_name,
         }
+    }
+
+    fn quote(&self, name: &str) -> String {
+        quote(name, self.dialect)
+    }
+
+    /// Whether a name as read from the statement means a name in the catalog.
+    fn same(&self, written: &str, name: &str) -> bool {
+        fold(written, self.dialect) == fold(name, self.dialect)
     }
 
     fn collect(&self, found: &mut Candidates) {
@@ -260,12 +274,12 @@ impl<'a> Completer<'a> {
                 self.relations(found);
             }
             Clause::AfterTable | Clause::None => {
-                found.keywords(Dialect::Postgres, &self.context.prefix);
+                found.keywords(self.dialect, &self.context.prefix);
             }
             Clause::TargetColumns => {
                 // The target is the first table of an `UPDATE` or `INSERT`.
                 if let Some(relation) = self.context.tables.first().and_then(|t| self.resolve(t)) {
-                    columns(relation, None, found);
+                    self.columns(relation, found);
                 }
             }
             Clause::On => {
@@ -282,8 +296,13 @@ impl<'a> Completer<'a> {
     }
 
     fn lookup(&self, schema: Option<&str>, name: &str) -> Option<&'a Relation> {
-        let candidates = self.by_name.get(name)?;
-        let named = |wanted: &str| candidates.iter().copied().find(|r| r.schema == wanted);
+        let candidates = self.by_name.get(&fold(name, self.dialect))?;
+        let named = |wanted: &str| {
+            candidates
+                .iter()
+                .copied()
+                .find(|r| self.same(wanted, &r.schema))
+        };
         match schema {
             Some(schema) => named(schema),
             None => self.catalog.search_path.iter().find_map(|s| named(s)),
@@ -296,9 +315,13 @@ impl<'a> Completer<'a> {
             .lookup(None, &relation.name)
             .is_some_and(|found| found.schema == relation.schema);
         if bare {
-            quote(&relation.name)
+            self.quote(&relation.name)
         } else {
-            format!("{}.{}", quote(&relation.schema), quote(&relation.name))
+            format!(
+                "{}.{}",
+                self.quote(&relation.schema),
+                self.quote(&relation.name)
+            )
         }
     }
 
@@ -306,30 +329,45 @@ impl<'a> Completer<'a> {
         match qualifier {
             [name] => {
                 // A table in the statement wins over a schema of the same name.
-                if let Some(table) = self.context.tables.iter().find(|t| t.qualifier() == *name) {
+                if let Some(table) = self
+                    .context
+                    .tables
+                    .iter()
+                    .find(|t| self.same(t.qualifier(), name))
+                {
                     if let Some(relation) = self.resolve(table) {
-                        columns(relation, None, found);
+                        self.columns(relation, found);
                     }
-                } else if self.catalog.schemas.iter().any(|s| s == name) {
-                    for relation in self.catalog.relations.iter().filter(|r| r.schema == *name) {
-                        add_relation(relation, quote(&relation.name), 0, found);
+                } else if self.catalog.schemas.iter().any(|s| self.same(name, s)) {
+                    for relation in self
+                        .catalog
+                        .relations
+                        .iter()
+                        .filter(|r| self.same(name, &r.schema))
+                    {
+                        add_relation(relation, self.quote(&relation.name), 0, found);
                     }
-                    for function in self.catalog.functions.iter().filter(|f| f.schema == *name) {
+                    for function in self
+                        .catalog
+                        .functions
+                        .iter()
+                        .filter(|f| self.same(name, &f.schema))
+                    {
                         found.add(&function.name, 2, || {
                             (
-                                format!("{}(", quote(&function.name)),
+                                format!("{}(", self.quote(&function.name)),
                                 Kind::Function,
                                 format!("({}) → {}", function.arguments, function.returns),
                             )
                         });
                     }
                 } else if let Some(relation) = self.lookup(None, name) {
-                    columns(relation, None, found);
+                    self.columns(relation, found);
                 }
             }
             [schema, table] => {
                 if let Some(relation) = self.lookup(Some(schema), table) {
-                    columns(relation, None, found);
+                    self.columns(relation, found);
                 }
             }
             _ => {}
@@ -338,7 +376,9 @@ impl<'a> Completer<'a> {
 
     fn relations(&self, found: &mut Candidates) {
         for name in &self.context.with_names {
-            found.add(name, 0, || (quote(name), Kind::With, "WITH query".into()));
+            found.add(name, 0, || {
+                (self.quote(name), Kind::With, "WITH query".into())
+            });
         }
         // System catalogs only when asked for.
         let system_wanted = self.context.prefix.starts_with("pg_");
@@ -357,7 +397,9 @@ impl<'a> Completer<'a> {
             }
         }
         for schema in &self.catalog.schemas {
-            found.add(schema, 2, || (quote(schema), Kind::Schema, "schema".into()));
+            found.add(schema, 2, || {
+                (self.quote(schema), Kind::Schema, "schema".into())
+            });
         }
     }
 
@@ -379,14 +421,14 @@ impl<'a> Completer<'a> {
             };
             for column in &relation.columns {
                 let qualify = ambiguous(&column.name).then(|| table.qualifier());
-                add_column(relation, column, qualify, found);
+                self.add_column(relation, column, qualify, found);
             }
         }
         if tables.len() > 1 {
             for (table, relation) in &tables {
                 let name = table.qualifier();
                 found.add(name, 0, || {
-                    (quote(name), Kind::Alias, relation.name.clone())
+                    (self.quote(name), Kind::Alias, relation.name.clone())
                 });
             }
         }
@@ -396,7 +438,7 @@ impl<'a> Completer<'a> {
                 if function.name.to_lowercase().starts_with(&found.prefix) {
                     found.add(&function.name, 2, || {
                         (
-                            format!("{}(", quote(&function.name)),
+                            format!("{}(", self.quote(&function.name)),
                             Kind::Function,
                             format!("({}) → {}", function.arguments, function.returns),
                         )
@@ -404,7 +446,7 @@ impl<'a> Completer<'a> {
                 }
             }
         }
-        found.keywords(Dialect::Postgres, &self.context.prefix);
+        found.keywords(self.dialect, &self.context.prefix);
     }
 
     /// After `JOIN`: tables linked by a foreign key, with the condition.
@@ -422,18 +464,26 @@ impl<'a> Completer<'a> {
             // From this table to the ones it references.
             for key in &relation.foreign_keys {
                 if let Some(target) = self.lookup(Some(&key.target_schema), &key.target_table) {
-                    let alias = alias_for(&target.name, &taken);
-                    let condition =
-                        condition(&alias, &key.target_columns, table.qualifier(), &key.columns);
+                    let alias = alias_for(&target.name, &taken, self.dialect);
+                    let condition = self.condition(
+                        &alias,
+                        &key.target_columns,
+                        table.qualifier(),
+                        &key.columns,
+                    );
                     self.add_join(target, &alias, &condition, found);
                 }
             }
             // And from the tables that reference this one.
             for other in &self.catalog.relations {
                 for key in other.foreign_keys.iter().filter(|k| targets(k, relation)) {
-                    let alias = alias_for(&other.name, &taken);
-                    let condition =
-                        condition(&alias, &key.columns, table.qualifier(), &key.target_columns);
+                    let alias = alias_for(&other.name, &taken, self.dialect);
+                    let condition = self.condition(
+                        &alias,
+                        &key.columns,
+                        table.qualifier(),
+                        &key.target_columns,
+                    );
                     self.add_join(other, &alias, &condition, found);
                 }
             }
@@ -474,7 +524,7 @@ impl<'a> Completer<'a> {
                 .iter()
                 .filter(|k| targets(k, old))
                 .map(|k| {
-                    condition(
+                    self.condition(
                         joined.qualifier(),
                         &k.columns,
                         table.qualifier(),
@@ -486,7 +536,7 @@ impl<'a> Completer<'a> {
                 .iter()
                 .filter(|k| targets(k, new))
                 .map(|k| {
-                    condition(
+                    self.condition(
                         joined.qualifier(),
                         &k.target_columns,
                         table.qualifier(),
@@ -520,65 +570,81 @@ impl<'a> Completer<'a> {
         let (joined, earlier) = context.tables.get(..named_before)?.split_last()?;
         Some((joined, earlier))
     }
+
+    fn condition(
+        &self,
+        left: &str,
+        left_columns: &[String],
+        right: &str,
+        right_columns: &[String],
+    ) -> String {
+        left_columns
+            .iter()
+            .zip(right_columns)
+            .map(|(a, b)| {
+                format!(
+                    "{}.{} = {}.{}",
+                    self.quote(left),
+                    self.quote(a),
+                    self.quote(right),
+                    self.quote(b)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    }
+
+    fn columns(&self, relation: &Relation, found: &mut Candidates) {
+        for column in &relation.columns {
+            self.add_column(relation, column, None, found);
+        }
+    }
+
+    fn add_column(
+        &self,
+        relation: &Relation,
+        column: &zed_db_proto::CatalogColumn,
+        qualify: Option<&str>,
+        found: &mut Candidates,
+    ) {
+        let Some(score) = found.score(&column.name) else {
+            return;
+        };
+        let mut detail = column.type_name.clone();
+        if column.primary_key {
+            detail.push_str(" · primary key");
+        } else if !column.nullable {
+            detail.push_str(" · not null");
+        }
+        let insert = match qualify {
+            Some(table) => format!("{}.{}", self.quote(table), self.quote(&column.name)),
+            None => self.quote(&column.name),
+        };
+        found.items.push(Item {
+            label: match qualify {
+                Some(table) => format!("{table}.{}", column.name),
+                None => column.name.clone(),
+            },
+            insert,
+            kind: Kind::Column,
+            detail: format!("{detail} · {}", relation.name),
+            documentation: column.comment.clone(),
+            rank: score,
+        });
+    }
+}
+
+/// A name as compared: MySQL's column and alias names ignore case.
+fn fold(name: &str, dialect: Dialect) -> Cow<'_, str> {
+    if dialect == Dialect::MySql {
+        Cow::Owned(name.to_lowercase())
+    } else {
+        Cow::Borrowed(name)
+    }
 }
 
 fn targets(key: &ForeignKey, relation: &Relation) -> bool {
     key.target_schema == relation.schema && key.target_table == relation.name
-}
-
-fn condition(left: &str, left_columns: &[String], right: &str, right_columns: &[String]) -> String {
-    left_columns
-        .iter()
-        .zip(right_columns)
-        .map(|(a, b)| {
-            format!(
-                "{}.{} = {}.{}",
-                quote(left),
-                quote(a),
-                quote(right),
-                quote(b)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" AND ")
-}
-
-fn columns(relation: &Relation, qualify: Option<&str>, found: &mut Candidates) {
-    for column in &relation.columns {
-        add_column(relation, column, qualify, found);
-    }
-}
-
-fn add_column(
-    relation: &Relation,
-    column: &zed_db_proto::CatalogColumn,
-    qualify: Option<&str>,
-    found: &mut Candidates,
-) {
-    let Some(score) = found.score(&column.name) else {
-        return;
-    };
-    let mut detail = column.type_name.clone();
-    if column.primary_key {
-        detail.push_str(" · primary key");
-    } else if !column.nullable {
-        detail.push_str(" · not null");
-    }
-    let insert = match qualify {
-        Some(table) => format!("{}.{}", quote(table), quote(&column.name)),
-        None => quote(&column.name),
-    };
-    found.items.push(Item {
-        label: match qualify {
-            Some(table) => format!("{table}.{}", column.name),
-            None => column.name.clone(),
-        },
-        insert,
-        kind: Kind::Column,
-        detail: format!("{detail} · {}", relation.name),
-        documentation: column.comment.clone(),
-        rank: score,
-    });
 }
 
 fn add_relation(relation: &Relation, insert: String, rank: u8, found: &mut Candidates) {

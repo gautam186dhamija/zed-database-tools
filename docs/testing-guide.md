@@ -99,3 +99,15 @@ Run `scripts/test-mysql.sh` (with Docker), then open `playground/demo.mysql`. Pa
 | 8.2 | ▶ `SHOW DATABASES` | The list includes `zdbtest` | |
 | 8.3 | ▶ the `CREATE TABLE`, answering the prompts for a read-only run | Refused: blocked in a read-only session | |
 | 8.4 | `zed-db ui` after 8.1 | The result opens in the grid | |
+
+## Feature 9 — MySQL schema: completion and explorer (the MySQL schema pull request)
+After Feature 8, run these two with ▶, read-write:
+`CREATE TABLE zdbtest.authors (id INT PRIMARY KEY)` and
+`CREATE TABLE zdbtest.books (id INT PRIMARY KEY, author_id INT, FOREIGN KEY (author_id) REFERENCES zdbtest.authors (id))`.
+
+| # | Do this | Expected | Result |
+|---|---------|----------|--------|
+| 9.1 | `zed-db schema --source playground_mysql` in `playground/` | Reports the tables loaded | |
+| 9.2 | In `demo.mysql`, type `select * from books b join ` | The join to `authors` with its `ON` is offered first | |
+| 9.3 | `zed-db ui`, then `b`, `r` on the MySQL source, and expand it | `zdbtest` first, with tables, columns and keys | |
+| 9.4 | On a table press `Enter` | Its rows open in the grid | |

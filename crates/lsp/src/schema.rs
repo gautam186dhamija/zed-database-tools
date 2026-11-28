@@ -10,10 +10,10 @@ use tokio::sync::Mutex;
 use zed_db_client_core::{
     Client,
     access::Header,
-    settings::{self, Driver, Settings},
+    settings::{self, Settings},
 };
 use zed_db_proto::{
-    Catalog, CatalogKey, CatalogReply, ClientKind, Request, Response, paths::Paths,
+    Catalog, CatalogKey, CatalogReply, ClientKind, Dialect, Request, Response, paths::Paths,
 };
 
 #[derive(Default)]
@@ -22,7 +22,12 @@ pub struct Catalogs {
 }
 
 /// Which catalog a file uses, if its settings say.
-pub fn key_for(file: &Path, text: &str, workspace: Option<&Path>) -> Result<CatalogKey, String> {
+pub fn key_for(
+    file: &Path,
+    text: &str,
+    workspace: Option<&Path>,
+    dialect: Dialect,
+) -> Result<CatalogKey, String> {
     let header = Header::parse(text)?;
     let project = settings::find_project_dir(file, workspace);
     let settings = Settings::load(
@@ -38,8 +43,9 @@ pub fn key_for(file: &Path, text: &str, workspace: Option<&Path>) -> Result<Cata
         .sources
         .get(&name)
         .ok_or_else(|| format!("no data source named {name:?}"))?;
-    if source.driver != Driver::Postgres {
-        return Err("schema completion exists only for PostgreSQL so far".into());
+    // Another database's names and quoting would mislead.
+    if source.driver.dialect() != dialect {
+        return Err("the file's SQL language does not match its data source".into());
     }
     Ok(CatalogKey::from(&source.connection(&name, None)))
 }

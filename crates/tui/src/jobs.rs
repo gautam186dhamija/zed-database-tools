@@ -10,8 +10,8 @@ use zed_db_client_core::{
     trust,
 };
 use zed_db_proto::{
-    AccessMode, ClientKind, ConnectionSpec, Dialect, ErrorCode, ExecuteRequest, Outcome, Request,
-    Response, RpcError, Secret, paths::Paths,
+    AccessMode, ClientKind, ConnectionSpec, ErrorCode, ExecuteRequest, Outcome, Request, Response,
+    RpcError, Secret, paths::Paths,
 };
 use zed_db_sql_assist::quote_identifier;
 
@@ -74,10 +74,10 @@ fn request(kind: &JobKind, connection: ConnectionSpec) -> Request {
             column: 1,
             selection: Some(format!(
                 "SELECT * FROM {}.{} LIMIT {TABLE_ROWS}",
-                quote_identifier(schema),
-                quote_identifier(table)
+                quote_identifier(schema, connection.driver),
+                quote_identifier(table, connection.driver)
             )),
-            dialect: Dialect::Postgres,
+            dialect: connection.driver,
             connection,
             mode: AccessMode::ReadOnly,
             // The grid reads rows itself.

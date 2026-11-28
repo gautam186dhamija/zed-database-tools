@@ -70,16 +70,24 @@ pub fn analyze(text: &str, offset: usize, dialect: Dialect) -> Option<Context> {
     }
     let mut tokens = lex(text, dialect);
     let mut text = Cow::Borrowed(text);
+    // What opens a quoted name.
+    let mark = if dialect == Dialect::MySql { '`' } else { '"' };
     // An unfinished quoted name would swallow the rest of the statement, and
-    // with it the tables named there. Close it at the cursor.
-    let unfinished = tokens.iter().any(|token| {
-        token.kind == TokenKind::Quoted
-            && token.span.start < offset
-            && offset <= token.span.end
-            && text[token.span.clone()].matches('"').count() % 2 == 1
-    });
+    // with it the tables named there. Close it at the cursor. Its quote may
+    // also pair with that of a later name, leaving the last one unclosed.
+    let unfinished = tokens
+        .iter()
+        .position(|token| {
+            token.kind == TokenKind::Quoted && token.span.start < offset && offset <= token.span.end
+        })
+        .is_some_and(|at| {
+            tokens[at..].iter().any(|token| {
+                token.kind == TokenKind::Quoted
+                    && text[token.span.clone()].matches(mark).count() % 2 == 1
+            })
+        });
     if unfinished {
-        text.to_mut().insert(offset, '"');
+        text.to_mut().insert(offset, mark);
         tokens = lex(&text, dialect);
     }
     let text = text.as_ref();
@@ -89,7 +97,13 @@ pub fn analyze(text: &str, offset: usize, dialect: Dialect) -> Option<Context> {
             TokenKind::Comment => !text[token.span.clone()].ends_with("*/"),
             TokenKind::Literal => {
                 let literal = &text[token.span.clone()];
-                literal.matches('\'').count() % 2 == 1
+                // MySQL's `"…"` is a string too.
+                let quote = if dialect == Dialect::MySql && literal.starts_with('"') {
+                    '"'
+                } else {
+                    '\''
+                };
+                literal.matches(quote).count() % 2 == 1
             }
             _ => false,
         };
@@ -109,7 +123,7 @@ pub fn analyze(text: &str, offset: usize, dialect: Dialect) -> Option<Context> {
             && offset <= token.span.end
     });
     let start = typing.map_or(offset, |token| token.span.start);
-    let prefix = text[start..offset].trim_start_matches('"').to_owned();
+    let prefix = text[start..offset].trim_start_matches(mark).to_owned();
 
     let code: Vec<&Token> = tokens
         .iter()
@@ -131,7 +145,7 @@ pub fn analyze(text: &str, offset: usize, dialect: Dialect) -> Option<Context> {
         if typing.is_some_and(|typed| typed.span == token.span) {
             continue;
         }
-        let part = read(&text[token.span.clone()], token.kind);
+        let part = read(&text[token.span.clone()], token.kind, mark);
         if token.span.end <= start {
             before.push(part.clone());
         }
@@ -145,22 +159,22 @@ pub fn analyze(text: &str, offset: usize, dialect: Dialect) -> Option<Context> {
     Some(Context {
         replace: start..offset,
         prefix,
-        tables: tables(&statement),
+        tables: tables(&statement, dialect),
         with_names: with_names(&statement),
         before,
     })
 }
 
-fn read(text: &str, kind: TokenKind) -> Part {
+fn read(text: &str, kind: TokenKind, mark: char) -> Part {
     match kind {
         TokenKind::Word => Part::Word(text.to_ascii_lowercase()),
         TokenKind::Quoted => {
             let inner = &text[1..];
             Part::Quoted(
                 inner
-                    .strip_suffix('"')
+                    .strip_suffix(mark)
                     .unwrap_or(inner)
-                    .replace("\"\"", "\""),
+                    .replace(&format!("{mark}{mark}"), &mark.to_string()),
             )
         }
         TokenKind::Punctuation => Part::Symbol(text.chars().next().unwrap_or('\0')),
@@ -170,14 +184,14 @@ fn read(text: &str, kind: TokenKind) -> Part {
 
 /// Every table after `FROM`, `JOIN`, `UPDATE` or `INTO`. Scoping is not
 /// tracked, so a subquery's tables are visible outside it too.
-fn tables(parts: &[Part]) -> Vec<TableRef> {
+fn tables(parts: &[Part], dialect: Dialect) -> Vec<TableRef> {
     let mut found = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         let Some(keyword @ ("from" | "join" | "update" | "into")) = part.word() else {
             continue;
         };
         let mut at = index + 1;
-        while let Some((table, next)) = table_at(parts, at) {
+        while let Some((table, next)) = table_at(parts, at, dialect) {
             found.push(table);
             // Only `FROM` takes a comma-separated list.
             if keyword != "from" || parts.get(next) != Some(&Part::Symbol(',')) {
@@ -190,13 +204,13 @@ fn tables(parts: &[Part]) -> Vec<TableRef> {
 }
 
 /// Reads `[ONLY] [schema.]name [[AS] alias]`, returning where it ends.
-fn table_at(parts: &[Part], mut at: usize) -> Option<(TableRef, usize)> {
+fn table_at(parts: &[Part], mut at: usize, dialect: Dialect) -> Option<(TableRef, usize)> {
     if parts.get(at).and_then(Part::word) == Some("only") {
         at += 1;
     }
     let identifier = |part: &Part| match part {
         Part::Quoted(name) => Some(name.clone()),
-        Part::Word(name) if can_be_alias(name) => Some(name.clone()),
+        Part::Word(name) if can_be_alias(name, dialect) => Some(name.clone()),
         _ => None,
     };
     let mut name = identifier(parts.get(at)?)?;

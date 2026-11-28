@@ -4,7 +4,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use zed_db_client_core::settings::{DataSource, Driver, Origin, Settings};
 use zed_db_proto::{
-    Catalog, CatalogKey, ObjectKind, Relation, RelationKind, TablePart, TablePartKind,
+    Catalog, CatalogKey, Dialect, ObjectKind, Relation, RelationKind, TablePart, TablePartKind,
 };
 use zed_db_sql_assist::quote_identifier as quote;
 
@@ -25,7 +25,7 @@ pub struct Source {
 impl Source {
     /// `None` for databases that cannot be browsed yet.
     pub fn key(&self) -> Option<CatalogKey> {
-        (self.definition.driver == Driver::Postgres)
+        (self.definition.driver != Driver::Oracle)
             .then(|| CatalogKey::from(&self.definition.connection(&self.name, None)))
     }
 }
@@ -111,6 +111,13 @@ impl Explorer {
             })
     }
 
+    /// The SQL the source's database speaks.
+    pub fn dialect(&self, source: usize) -> Dialect {
+        self.sources
+            .get(source)
+            .map_or(Dialect::Postgres, |s| s.definition.driver.dialect())
+    }
+
     pub fn relation(&self, source: usize, schema: &str, name: &str) -> Option<&Relation> {
         self.sources
             .get(source)?
@@ -170,6 +177,7 @@ impl Explorer {
             show_system: self.show_system,
             nodes: Vec::new(),
             truncated: false,
+            dialect: Dialect::Postgres,
         };
         let mut groups: Vec<&str> = self
             .sources
@@ -230,6 +238,8 @@ struct Tree<'a> {
     show_system: bool,
     nodes: Vec<Node>,
     truncated: bool,
+    /// How the source being listed writes names.
+    dialect: Dialect,
 }
 
 /// A row to add.
@@ -282,6 +292,7 @@ impl Tree<'_> {
     }
 
     fn source(&mut self, depth: usize, index: usize, source: &Source) {
+        self.dialect = source.definition.driver.dialect();
         let id = format!("source\u{1}{}", source.name);
         let mut detail = format!(
             "{:?} · {}",
@@ -310,9 +321,14 @@ impl Tree<'_> {
         let Some(catalog) = source.catalog.as_ref().filter(|_| open) else {
             return;
         };
-        // The user's schemas first.
+        // Where unqualified names are looked up first, the system's last.
         let mut schemas: Vec<&String> = catalog.schemas.iter().collect();
-        schemas.sort_by_key(|schema| SYSTEM_SCHEMAS.contains(&schema.as_str()));
+        schemas.sort_by_key(|schema| {
+            (
+                SYSTEM_SCHEMAS.contains(&schema.as_str()),
+                !catalog.search_path.contains(schema),
+            )
+        });
         for schema in schemas {
             if SYSTEM_SCHEMAS.contains(&schema.as_str()) && !self.show_system {
                 continue;
@@ -330,6 +346,7 @@ impl Tree<'_> {
         schema: &str,
     ) {
         let id = format!("{parent}\u{1}{schema}");
+        let dialect = self.dialect;
         let before = self.nodes.len();
         let row = Row {
             id: id.clone(),
@@ -367,7 +384,11 @@ impl Tree<'_> {
         self.folder(depth + 1, &id, "functions", functions.len(), |tree, id| {
             for function in functions {
                 let detail = format!("({}) → {}", function.arguments, function.returns);
-                let qualified = format!("{}.{}", quote(schema), quote(&function.name));
+                let qualified = format!(
+                    "{}.{}",
+                    quote(schema, dialect),
+                    quote(&function.name, dialect)
+                );
                 tree.leaf(
                     id,
                     depth + 2,
@@ -382,6 +403,7 @@ impl Tree<'_> {
             (ObjectKind::Sequence, "sequences"),
             (ObjectKind::Type, "types"),
             (ObjectKind::Extension, "extensions"),
+            (ObjectKind::Event, "events"),
         ] {
             let found: Vec<_> = catalog
                 .objects
@@ -390,7 +412,11 @@ impl Tree<'_> {
                 .collect();
             self.folder(depth + 1, &id, title, found.len(), |tree, id| {
                 for object in found {
-                    let qualified = format!("{}.{}", quote(schema), quote(&object.name));
+                    let qualified = format!(
+                        "{}.{}",
+                        quote(schema, dialect),
+                        quote(&object.name, dialect)
+                    );
                     let detail = object.detail.clone();
                     tree.leaf(
                         id,
@@ -450,7 +476,11 @@ impl Tree<'_> {
         if !self.push(row, true, false) {
             return;
         }
-        let table = format!("{}.{}", quote(&relation.schema), quote(&relation.name));
+        let table = format!(
+            "{}.{}",
+            quote(&relation.schema, self.dialect),
+            quote(&relation.name, self.dialect)
+        );
         for column in &relation.columns {
             let mut detail = column.type_name.clone();
             if column.primary_key {
@@ -461,7 +491,7 @@ impl Tree<'_> {
             if let Some(comment) = &column.comment {
                 detail.push_str(&format!(" · {comment}"));
             }
-            let qualified = format!("{table}.{}", quote(&column.name));
+            let qualified = format!("{table}.{}", quote(&column.name, self.dialect));
             self.leaf(
                 &id,
                 depth + 1,
@@ -506,9 +536,23 @@ impl Tree<'_> {
 pub fn qualified_name(explorer: &Explorer) -> Option<String> {
     let node = explorer.current()?;
     match &node.target {
-        Target::Relation { schema, name, .. } => Some(format!("{}.{}", quote(schema), quote(name))),
+        Target::Relation {
+            source,
+            schema,
+            name,
+        } => {
+            let dialect = explorer.dialect(*source);
+            Some(format!(
+                "{}.{}",
+                quote(schema, dialect),
+                quote(name, dialect)
+            ))
+        }
         Target::Named(qualified) => Some(qualified.clone()),
-        Target::Schema(schema) => Some(quote(schema)),
+        Target::Schema(schema) => {
+            let dialect = explorer.dialect(explorer.current_source()?);
+            Some(quote(schema, dialect))
+        }
         Target::Definition(definition) => Some(definition.clone()),
         Target::Source(index) => explorer.sources.get(*index).map(|s| s.name.clone()),
         Target::Group | Target::Folder => None,
@@ -523,7 +567,8 @@ pub enum Template {
 }
 
 /// A starting statement for a table, with `:name` placeholders to fill in.
-pub fn template(template: Template, relation: &Relation) -> String {
+pub fn template(template: Template, relation: &Relation, dialect: Dialect) -> String {
+    let quote = |name: &str| zed_db_sql_assist::quote_identifier(name, dialect);
     let table = format!("{}.{}", quote(&relation.schema), quote(&relation.name));
     let columns: Vec<String> = relation.columns.iter().map(|c| quote(&c.name)).collect();
     let placeholder = |name: &str| format!(":{}", quote(name));

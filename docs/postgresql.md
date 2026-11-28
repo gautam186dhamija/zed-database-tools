@@ -118,7 +118,7 @@ Run that after changes made by other tools. If completion shows only keywords, t
 **dev: open language server logs → Database Tools**.
 
 **Limits.** Columns of `WITH` queries and subqueries are not offered. Table names inside a subquery are
-also visible outside it. Schema completion is PostgreSQL only.
+also visible outside it. Schema completion also works for [MySQL](mysql.md).
 
 The cached copy holds names, types and comments (no rows), in a file only your user can read, under `catalog/` next to the daemon log.
 

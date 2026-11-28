@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use zed_db_proto::Column;
+use zed_db_proto::{Column, Dialect};
 
 use crate::grid::{Row, is_numeric};
 
@@ -58,6 +58,7 @@ pub fn format(
     selected: &[usize],
     rows: &[&Row],
     header: bool,
+    dialect: Dialect,
 ) -> String {
     let data = Data {
         columns: selected.iter().filter_map(|i| columns.get(*i)).collect(),
@@ -76,7 +77,7 @@ pub fn format(
         Format::Csv => delimited(&data, ',', true),
         Format::Json => json(&data),
         Format::Markdown => markdown(&data),
-        Format::Insert => insert(&data),
+        Format::Insert => insert(&data, dialect),
         Format::Html => html(&data),
     }
 }
@@ -189,8 +190,25 @@ fn markdown(data: &Data) -> String {
 }
 
 /// The source table is not known, so the statements name `my_table`.
-fn insert(data: &Data) -> String {
-    let identifier = |name: &str| format!("\"{}\"", name.replace('"', "\"\""));
+fn insert(data: &Data, dialect: Dialect) -> String {
+    let mysql = dialect == Dialect::MySql;
+    let identifier = |name: &str| {
+        let mark = if mysql { '`' } else { '"' };
+        format!(
+            "{mark}{}{mark}",
+            name.replace(mark, &format!("{mark}{mark}"))
+        )
+    };
+    let string = |value: &str| {
+        // MySQL reads a backslash as an escape: left alone, one at the end
+        // would swallow the closing quote and let the value become SQL.
+        let value = if mysql {
+            value.replace('\\', r"\\")
+        } else {
+            value.to_owned()
+        };
+        format!("'{}'", value.replace('\'', "''"))
+    };
     let names: Vec<String> = data.columns.iter().map(|c| identifier(&c.name)).collect();
     data.rows
         .iter()
@@ -206,7 +224,8 @@ fn insert(data: &Data) -> String {
                     {
                         (*value).to_owned()
                     }
-                    Some(value) => format!("'{}'", value.replace('\'', "''")),
+                    Some(value) if mysql && is_hex(&column.type_name, value) => (*value).to_owned(),
+                    Some(value) => string(value),
                 })
                 .collect();
             format!(
@@ -216,6 +235,17 @@ fn insert(data: &Data) -> String {
             )
         })
         .collect()
+}
+
+/// MySQL's binary values are shown as `0x…`, which it also reads back. One cut
+/// short ends in `…` and is not.
+fn is_hex(type_name: &str, value: &str) -> bool {
+    matches!(
+        type_name,
+        "binary" | "varbinary" | "blob" | "bit" | "geometry" | "vector"
+    ) && value
+        .strip_prefix("0x")
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 fn html(data: &Data) -> String {
@@ -276,7 +306,7 @@ mod tests {
             vec![Some("NaN".into()), Some(String::new()), None],
         ];
         let rows: Vec<&Row> = rows.iter().collect();
-        format(kind, &columns, &[0, 1, 2], &rows, true)
+        format(kind, &columns, &[0, 1, 2], &rows, true, Dialect::Postgres)
     }
 
     #[test]
@@ -304,6 +334,41 @@ mod tests {
             "INSERT INTO my_table (\"id\", \"a\"\"b\", \"id\") VALUES (12345678901234567890.5, 'x,|''<\n', 't');"
         ));
         assert!(sample(Format::Insert).contains("VALUES ('NaN', '', NULL);"));
+    }
+
+    #[test]
+    fn mysql_inserts_cannot_be_broken_out_of() {
+        let column = |name: &str, type_name: &str| Column {
+            name: name.into(),
+            type_name: type_name.into(),
+        };
+        let columns = [
+            column("a`b", "varchar"),
+            column("note", "text"),
+            column("data", "blob"),
+            column("text", "text"),
+        ];
+        let rows = [vec![
+            Some(r"ends in \".into()),
+            Some("'); drop table t; --".into()),
+            Some("0x00FF".into()),
+            Some("0x00FF".into()),
+        ]];
+        let rows: Vec<&Row> = rows.iter().collect();
+        let copied = format(
+            Format::Insert,
+            &columns,
+            &[0, 1, 2, 3],
+            &rows,
+            true,
+            Dialect::MySql,
+        );
+        let expected = concat!(
+            "INSERT INTO my_table (`a``b`, `note`, `data`, `text`) VALUES ",
+            r"('ends in \\', '''); drop table t; --', 0x00FF, '0x00FF');",
+            "\n"
+        );
+        assert_eq!(copied, expected);
     }
 
     #[test]

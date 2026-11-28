@@ -11,7 +11,7 @@ use crate::splitter::{skip_comment, skip_token};
 pub enum TokenKind {
     /// An unquoted identifier or keyword.
     Word,
-    /// A `"quoted"` identifier.
+    /// A quoted identifier: `"…"`, or MySQL's backticks.
     Quoted,
     /// A string, number or dollar-quoted body.
     Literal,
@@ -44,9 +44,15 @@ pub fn lex(text: &str, dialect: Dialect) -> Vec<Token> {
         }
         let end = skip_token(bytes, i, dialect);
         let byte = bytes[i];
-        let kind = if byte == b'"' {
+        let mysql = dialect == Dialect::MySql;
+        let kind = if byte == if mysql { b'`' } else { b'"' } {
             TokenKind::Quoted
-        } else if byte == b'\'' || byte.is_ascii_digit() || (byte == b'$' && end > i + 1) {
+        } else if byte == b'\''
+            // MySQL's `"…"` is a string.
+            || (mysql && byte == b'"')
+            || byte.is_ascii_digit()
+            || (byte == b'$' && end > i + 1)
+        {
             TokenKind::Literal
         } else if byte.is_ascii_alphabetic() || byte == b'_' || !byte.is_ascii() {
             // `E'…'` and Oracle's `q'…'` are strings, not words.

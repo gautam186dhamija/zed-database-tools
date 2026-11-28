@@ -14,6 +14,8 @@
 //! so it cannot leave that transaction. A procedure can, which is why the guard
 //! refuses `CALL`. Temporary tables stay writable.
 
+mod catalog;
+
 use std::time::{Duration, Instant};
 
 use mysql_async::{
@@ -22,8 +24,8 @@ use mysql_async::{
     prelude::Queryable as _,
 };
 use zed_db_proto::{
-    AccessMode, Catalog, Column, ConnectionSpec, DatabaseError, Outcome, QueryResult,
-    StatementKind, TlsMode, TxState,
+    AccessMode, Column, ConnectionSpec, DatabaseError, Outcome, QueryResult, StatementKind,
+    TlsMode, TxState,
 };
 
 use crate::{DriverError, Kept, MAX_NOTICES, Statement, tls};
@@ -149,12 +151,6 @@ impl Session {
 
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
-    }
-
-    pub async fn catalog(&mut self) -> Result<Catalog, DriverError> {
-        Err(DriverError::Catalog(
-            "MySQL schemas cannot be read yet".into(),
-        ))
     }
 
     /// Restores the settings the session depends on, which a function or an

@@ -336,8 +336,8 @@ pub async fn schema(paths: &Paths, args: SchemaArgs) -> Result<()> {
         .get(&name)
         .with_context(|| format!("no data source named {name:?}"))?;
     anyhow::ensure!(
-        source.driver == Driver::Postgres,
-        "only PostgreSQL schemas can be loaded so far"
+        source.driver != Driver::Oracle,
+        "Oracle schemas cannot be loaded yet"
     );
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     if let Origin::Project(project) = origin {

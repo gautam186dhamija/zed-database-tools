@@ -173,6 +173,8 @@ pub struct SessionInfo {
 pub struct ResultInfo {
     pub exec_id: u64,
     pub source: String,
+    /// Which SQL an export of these rows should speak.
+    pub dialect: crate::Dialect,
     pub path: String,
     pub statement: String,
     pub columns: Vec<Column>,

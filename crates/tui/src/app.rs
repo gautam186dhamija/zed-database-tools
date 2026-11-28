@@ -346,7 +346,7 @@ impl App {
             KeyCode::Char('r') => {
                 let source = explorer.sources.get(explorer.current_source()?)?;
                 if source.key().is_none() {
-                    self.message = Some("only PostgreSQL can be browsed so far".into());
+                    self.message = Some("Oracle schemas cannot be loaded yet".into());
                     return None;
                 }
                 let job = Job {
@@ -390,7 +390,7 @@ impl App {
                     _ => (Template::Update, "UPDATE"),
                 };
                 return Some(Effect::Copy {
-                    text: explorer::template(template, relation),
+                    text: explorer::template(template, relation, explorer.dialect(*source)),
                     what: format!("a {what} for {name}"),
                 });
             }
@@ -503,6 +503,7 @@ impl App {
                                 &columns,
                                 &rows,
                                 false,
+                                grid.info.dialect,
                             ),
                         };
                         let what = size(rows.len(), columns.len());
@@ -626,7 +627,14 @@ impl App {
                 let grid = self.grid()?;
                 let (columns, rows) = grid.selected();
                 return Some(Effect::Copy {
-                    text: export::format(format, &grid.info.columns, &columns, &rows, true),
+                    text: export::format(
+                        format,
+                        &grid.info.columns,
+                        &columns,
+                        &rows,
+                        true,
+                        grid.info.dialect,
+                    ),
                     what: format!("{} as {}", size(rows.len(), columns.len()), format.name()),
                 });
             }
@@ -662,7 +670,14 @@ impl App {
                         what.push_str(" (some very long values are cut)");
                     }
                     return Some(Effect::Export {
-                        content: export::format(format, &grid.info.columns, &columns, &rows, true),
+                        content: export::format(
+                            format,
+                            &grid.info.columns,
+                            &columns,
+                            &rows,
+                            true,
+                            grid.info.dialect,
+                        ),
                         path,
                         what,
                     });

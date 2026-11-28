@@ -332,3 +332,108 @@ fn large_catalogs_stay_fast() {
         println!("{elapsed:?}  {sql}");
     }
 }
+
+#[test]
+fn a_new_quote_does_not_pair_with_a_later_name() {
+    let columns = inserts("select \"St| from \"orders\"", Kind::Column);
+    assert_eq!(columns[0], "\"Status\"");
+}
+
+mod mysql {
+    use super::*;
+
+    /// The same shop, as a MySQL database named `shop`.
+    fn catalog() -> Catalog {
+        let mut catalog = shop();
+        catalog.search_path = vec!["shop".into()];
+        catalog.schemas = vec!["Billing".into(), "shop".into()];
+        catalog.relations.retain(|r| r.schema != "pg_catalog");
+        for relation in &mut catalog.relations {
+            relation.schema = if relation.schema == "billing" {
+                "Billing".into()
+            } else {
+                "shop".into()
+            };
+            for key in &mut relation.foreign_keys {
+                key.target_schema = "shop".into();
+            }
+        }
+        catalog
+            .relations
+            .push(table("shop", "Order", &["Key", "user"], &[]));
+        catalog.functions.clear();
+        catalog
+    }
+
+    /// `|` marks the cursor.
+    fn inserts(sql: &str, kind: Kind) -> Vec<String> {
+        let offset = sql.find('|').unwrap();
+        let text = sql.replacen('|', "", 1);
+        complete(&text, offset, Dialect::MySql, Some(&catalog()))
+            .items
+            .into_iter()
+            .filter(|item| item.kind == kind)
+            .map(|item| item.insert)
+            .collect()
+    }
+
+    #[test]
+    fn names_are_quoted_with_backticks_only_when_needed() {
+        let tables = inserts("select * from |", Kind::Table);
+        // `Order` is reserved; capitals alone need no quotes; another
+        // database's table says which one.
+        for wanted in ["`Order`", "customers", "Billing.invoices"] {
+            assert!(tables.iter().any(|t| t == wanted), "{wanted} in {tables:?}");
+        }
+        let columns = inserts("select | from orders", Kind::Column);
+        for wanted in ["Status", "user", "customer_id"] {
+            assert!(
+                columns.iter().any(|c| c == wanted),
+                "{wanted} in {columns:?}"
+            );
+        }
+        // `Key` is reserved too, and its new quote must not pair with the next.
+        let typed = inserts("select `K| from `Order`", Kind::Column);
+        assert_eq!(typed, ["`Key`"]);
+    }
+
+    #[test]
+    fn names_are_matched_ignoring_case() {
+        for sql in [
+            "select o.| from Orders o",
+            "select O.| from orders o",
+            "select o.| from `orders` as `O`",
+            "select o.| from SHOP.ORDERS o",
+        ] {
+            let columns = inserts(sql, Kind::Column);
+            assert!(columns.contains(&"total".to_owned()), "{sql}: {columns:?}");
+        }
+        let tables = inserts("select * from billing.|", Kind::Table);
+        assert_eq!(tables, ["invoices"]);
+    }
+
+    #[test]
+    fn joins_follow_foreign_keys() {
+        let joins = inserts("select * from orders o join |", Kind::Join);
+        assert!(
+            joins.contains(&"customers c ON c.id = o.customer_id".to_owned()),
+            "{joins:?}"
+        );
+    }
+
+    #[test]
+    fn mysql_strings_and_comments_offer_nothing() {
+        for sql in [
+            "select \"from orders where |",
+            "select 'it' from orders where x = \"a|b\"",
+            "select 1 # from |",
+        ] {
+            let offset = sql.find('|').unwrap();
+            let text = sql.replacen('|', "", 1);
+            let found = complete(&text, offset, Dialect::MySql, Some(&catalog()));
+            assert!(found.items.is_empty(), "{sql}: {:?}", found.items.len());
+        }
+        // An unfinished backtick does not hide the tables after the cursor.
+        assert!(inserts("select `to| from orders", Kind::Column).contains(&"total".to_owned()));
+    }
+}

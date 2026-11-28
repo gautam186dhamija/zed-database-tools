@@ -91,7 +91,8 @@ All of these remain in Phase 1, including MySQL and Oracle. Phase 1 tasks not li
 ### Epic E3 · Schema service (M1)
 - [~] **E3-01 · PG introspection** (all B02–B04 kinds, incremental via xmin) · 4d · E2-02
   **Status:** Schemas, tables, views, columns, primary and foreign keys, comments and functions on PG 14/17. Also indexes, constraints, triggers, sequences, types, procedures and extensions. **Missing:** users and privileges, partitions, incremental reload (every load is full).
-- [ ] **E3-02 · MySQL introspection** (B02, B03, B06, batching per schema) · 3d · E2-03
+- [~] **E3-02 · MySQL introspection** (B02, B03, B06, batching per schema) · 3d · E2-03
+  **Status:** Tables, views, columns, keys, indexes, foreign keys, checks, triggers, functions, procedures, events and MariaDB sequences, tested on MySQL 5.7, 8.4 and MariaDB 11; completion and explorer use them. **Missing:** loading one database at a time (all load at once), the server's own databases, view and routine source text.
 - [ ] **E3-03 · Oracle introspection** (B02, B03, B05 packages/synonyms; ALL_/DBA_; lazy ALL_ARGUMENTS) · 4d · E2-04
 - [~] **E3-04 · Catalog cache on disk + rev/delta API + `CatalogUpdated` events** · 2d · E3-01 — AC: B10, B11. Cold start loads 5k tables in < 300 ms.
   **Status:** Cached in memory and on disk, with a revision number; loads after the first run and again after schema changes; `zed-db schema` loads on demand. **Missing:** deltas, `CatalogUpdated` events, the 5k-table cold-start measurement.

@@ -1,7 +1,7 @@
 # Using MySQL and MariaDB
 
 Statements run from `.mysql` files as they do from [PostgreSQL](postgresql.md) ones: the same ▶, results,
-results grid, passwords and SSH tunnels. Completion and the schema explorer do **not** work for MySQL yet.
+results grid, completion, schema explorer, passwords and SSH tunnels.
 
 Tested with MySQL 8.4 and 5.7 and with MariaDB 11.
 
@@ -11,6 +11,13 @@ Tested with MySQL 8.4 and 5.7 and with MariaDB 11.
 ```
 `"driver": "mariadb"` means the same. The port defaults to 3306. A `host` starting with `/` is the **socket file**
 (unlike PostgreSQL, where it is the socket's folder).
+
+## Schema, completion and explorer
+They work as for PostgreSQL. A schema is a MySQL database; the source's `database` is listed first and its tables
+complete without the database name. MySQL's own databases (`mysql`, `information_schema`, `performance_schema`,
+`sys`) are **not** listed. The explorer also shows procedures and events, and MariaDB's sequences. Names are matched
+ignoring case, and quoted with backticks only where needed. `USE` does not change what completion treats as the
+current database.
 
 ## Differences from PostgreSQL
 - Run one statement at a time. Statements containing `;` that MySQL cannot prepare, such as procedure bodies,

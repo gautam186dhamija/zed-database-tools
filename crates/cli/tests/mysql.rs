@@ -6,6 +6,12 @@
 mod common;
 
 use common::{Sandbox, text};
+use serde_json::json;
+use zed_db_client_core::{Client, settings::Settings};
+use zed_db_proto::{
+    Catalog, CatalogKey, CatalogReply, ClientKind, ObjectKind, RelationKind, Request, Response,
+    TablePartKind,
+};
 
 struct Ran {
     ok: bool,
@@ -140,5 +146,205 @@ fn the_file_and_the_source_must_speak_the_same_sql() {
     assert_has(
         &ran,
         "this file is MySQL but the data source \"pg\" is PostgreSQL",
+    );
+}
+
+/// The catalog the daemon holds for the source `my`.
+fn catalog(sandbox: &Sandbox) -> Catalog {
+    let settings = Settings::load(Some(&sandbox.root.join("settings.json")), None).unwrap();
+    let (source, _) = &settings.sources["my"];
+    let key = CatalogKey::from(&source.connection("my", None));
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let mut daemon = Client::connect(&sandbox.paths(), ClientKind::Cli)
+                .await
+                .unwrap()
+                .unwrap();
+            let request = Request::Catalog {
+                key,
+                known_revision: None,
+            };
+            match daemon.request(request).await.unwrap() {
+                Response::Catalog(CatalogReply::Snapshot(snapshot)) => snapshot.catalog,
+                other => panic!("no catalog: {other:?}"),
+            }
+        })
+}
+
+fn load_schema(sandbox: &Sandbox) {
+    let output = sandbox
+        .command(&["schema", "--source", "my"])
+        .env("MYSQL_TEST_PASSWORD", "zdbtest")
+        .output()
+        .unwrap();
+    assert!(
+        text(&output.stdout).contains("tables and views"),
+        "{}{}\n{}",
+        text(&output.stdout),
+        text(&output.stderr),
+        sandbox.daemon_log()
+    );
+}
+
+#[test]
+fn the_schema_is_read_and_completes_in_the_editor() {
+    let s = "t_cli_schema";
+    let Some(sandbox) = sandbox(s) else { return };
+    for sql in [
+        // Lets a user without special rights create functions.
+        "set global log_bin_trust_function_creators = 1".to_owned(),
+        format!(
+            "create table {s}.authors (id int primary key, full_name varchar(80) not null comment 'as printed')"
+        ),
+        format!(
+            "create table {s}.Books (id int, part int, author_id int, price decimal(8,2), \
+             primary key (id, part), unique key one_price (price), \
+             constraint written_by foreign key (author_id) references {s}.authors (id), \
+             constraint positive check (price > 0)) comment = 'on the shelf'"
+        ),
+        format!("create view {s}.cheap as select id from {s}.Books where price < 5"),
+        format!(
+            "create trigger {s}.touched before insert on {s}.Books for each row set new.part = 1"
+        ),
+        format!("create function {s}.twice(n int) returns int deterministic return n * 2"),
+        format!("create procedure {s}.tidy(in older int, out done int) set done = older"),
+        format!("create event {s}.nightly on schedule every 1 day disable do set @a = 1"),
+    ] {
+        let ran = run(&sandbox, &sql, WRITE);
+        assert!(ran.ok, "{sql}: {}", ran.out);
+    }
+    load_schema(&sandbox);
+    let catalog = catalog(&sandbox);
+
+    assert_eq!(catalog.search_path, ["zdbtest"]);
+    assert!(catalog.schemas.iter().any(|name| name == s));
+    assert!(!catalog.schemas.iter().any(|name| name == "mysql"));
+    let relation = |name: &str| {
+        catalog
+            .relations
+            .iter()
+            .find(|r| r.schema == s && r.name == name)
+            .unwrap_or_else(|| panic!("{name} is missing"))
+    };
+    let books = relation("Books");
+    assert_eq!(books.kind, RelationKind::Table);
+    assert_eq!(books.comment.as_deref(), Some("on the shelf"));
+    let columns: Vec<_> = books
+        .columns
+        .iter()
+        .map(|c| (c.name.as_str(), c.primary_key, c.nullable))
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            ("id", true, false),
+            ("part", true, false),
+            // A unique column is not the primary key.
+            ("author_id", false, true),
+            ("price", false, true),
+        ]
+    );
+    assert_eq!(books.columns[3].type_name, "decimal(8,2)");
+    let author = &relation("authors").columns[1];
+    assert_eq!(author.comment.as_deref(), Some("as printed"));
+    assert_eq!(relation("cheap").kind, RelationKind::View);
+    assert_eq!(relation("cheap").comment, None);
+
+    let key = &books.foreign_keys[0];
+    assert_eq!(
+        (key.target_schema.as_str(), key.target_table.as_str()),
+        (s, "authors")
+    );
+    assert_eq!(
+        (&key.columns[..], &key.target_columns[..]),
+        (&["author_id".to_owned()][..], &["id".to_owned()][..])
+    );
+
+    let part = |kind, name: &str| {
+        books
+            .parts
+            .iter()
+            .find(|p| p.kind == kind && p.name == name)
+            .unwrap_or_else(|| panic!("{name} is missing in {:?}", books.parts))
+            .definition
+            .clone()
+    };
+    use TablePartKind::{Constraint, Index, Trigger};
+    assert_eq!(part(Constraint, "PRIMARY"), "PRIMARY KEY (id, part)");
+    assert_eq!(part(Constraint, "one_price"), "UNIQUE (price)");
+    assert_eq!(
+        part(Constraint, "written_by"),
+        format!("FOREIGN KEY (author_id) REFERENCES {s}.authors (id)")
+    );
+    assert!(part(Index, "one_price").starts_with("UNIQUE INDEX (price)"));
+    assert!(part(Trigger, "touched").starts_with("BEFORE INSERT: set new.part = 1"));
+    // MySQL 5.7 accepts checks and forgets them.
+    let ran = run(&sandbox, "select version()", &[]);
+    if !ran.out.contains("MySQL 5.") {
+        assert!(part(Constraint, "positive").starts_with("CHECK ("));
+    }
+
+    let function = catalog
+        .functions
+        .iter()
+        .find(|f| f.schema == s && f.name == "twice")
+        .unwrap();
+    assert!(
+        function.arguments.starts_with("n int"),
+        "{}",
+        function.arguments
+    );
+    assert!(function.returns.starts_with("int"), "{}", function.returns);
+    let object = |kind, name: &str| {
+        catalog
+            .objects
+            .iter()
+            .find(|o| o.schema == s && o.kind == kind && o.name == name)
+            .unwrap_or_else(|| panic!("{name} is missing"))
+            .detail
+            .clone()
+    };
+    let tidy = object(ObjectKind::Procedure, "tidy");
+    assert!(
+        tidy.starts_with("(older int") && tidy.contains("OUT done int"),
+        "{tidy}"
+    );
+    assert_eq!(
+        object(ObjectKind::Event, "nightly"),
+        "every 1 day, disabled"
+    );
+
+    complete_in_the_editor(&sandbox, s);
+}
+
+fn complete_in_the_editor(sandbox: &Sandbox, s: &str) {
+    let mut editor = common::LanguageClient::start(sandbox);
+    editor.request("initialize", json!({"capabilities": {}}));
+    editor.notify("initialized", json!({}));
+    let file = sandbox.sql_file("");
+    let uri = format!("file://{}", file.display().to_string().replace(' ', "%20"));
+    let line = format!("select b.pri from {s}.books b join ");
+    editor.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": uri, "languageId": "mysql", "version": 1,
+            "text": format!("-- zed-db: source=my\n{line}")}}),
+    );
+    let mut complete = |character: usize| {
+        let reply = editor.request(
+            "textDocument/completion",
+            json!({"textDocument": {"uri": uri}, "position": {"line": 1, "character": character}}),
+        );
+        reply["items"].as_array().unwrap().clone()
+    };
+    let columns = complete("select b.pri".len());
+    assert_eq!(columns[0]["label"], "price", "{columns:?}");
+    let joins = complete(line.len());
+    assert_eq!(
+        joins[0]["textEdit"]["newText"],
+        format!("{s}.authors a ON a.id = b.author_id"),
+        "{joins:?}"
     );
 }

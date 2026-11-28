@@ -44,6 +44,8 @@ pub enum ObjectKind {
     Type,
     Procedure,
     Extension,
+    /// A MySQL scheduled event.
+    Event,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

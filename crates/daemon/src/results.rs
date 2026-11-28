@@ -98,6 +98,7 @@ mod tests {
     fn add(results: &Results, exec_id: u64, rows: Rows) {
         let held_rows = rows.len() as u64;
         let info = ResultInfo {
+            dialect: zed_db_proto::Dialect::Postgres,
             exec_id,
             source: "s".into(),
             path: "p".into(),

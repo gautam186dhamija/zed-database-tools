@@ -352,7 +352,15 @@ async fn execute(
             // `DO` and `CALL` may run any statement.
             matches!(
                 classification.verb.as_str(),
-                "CREATE" | "ALTER" | "DROP" | "COMMENT" | "GRANT" | "REVOKE" | "DO" | "CALL"
+                "CREATE"
+                    | "ALTER"
+                    | "DROP"
+                    | "RENAME"
+                    | "COMMENT"
+                    | "GRANT"
+                    | "REVOKE"
+                    | "DO"
+                    | "CALL"
             ),
             canceller,
         )
@@ -383,6 +391,7 @@ async fn execute(
         let info = ResultInfo {
             exec_id,
             source: source_name,
+            dialect: request.dialect,
             path,
             statement: statement.clone(),
             columns: rows.columns.clone(),
