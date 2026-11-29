@@ -455,7 +455,7 @@ This has been tested only with a test client, not yet with Zed's agent or Claude
 | What you see | What to do |
 |---|---|
 | No ▶, or no completion | Check the language in the status bar ([file endings](#file-names)). See **zed: open log** |
-| ``zed-db` was not found and could not be downloaded` | [Install](#1-install) it on your `PATH`, or set `lsp.database-tools.binary.path` |
+| `` `zed-db` was not found and could not be downloaded `` | [Install](#1-install) it on your `PATH`, or set `lsp.database-tools.binary.path` |
 | A task named here is missing | Rebuild the dev extension |
 | Odd behaviour after updating | `zed-db daemon stop` |
 | `no data source chosen` / `no data source named …` | Check the file's first line and `default_source`; run `zed-db sources` from the project folder |
