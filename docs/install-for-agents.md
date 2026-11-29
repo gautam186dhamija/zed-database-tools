@@ -13,7 +13,7 @@ REF        = phase-1-user-guide
 DIRECTORY  = ~/.local/src/zed-database-tools
 ```
 `REF` is a development branch: Phase 1 is not merged into `main` yet, and `main` does not have these features. There
-is no published release. The repository is **private**, so your user needs access to it.
+is no published release. The repository will be public; while it is **private**, your user needs access to it.
 
 Tested on Linux. On macOS the project builds in CI, but these steps have not been tried. **Windows is not covered:
 stop.**
@@ -46,13 +46,9 @@ rustup target list --installed | grep -x wasm32-wasip2
 - **No C compiler:** ask the user to install their system's build tools.
 
 ## 2. Get the code
-Your user must be signed in with the GitHub CLI. Check with `gh auth status`; if they are not, ask them to run
-`gh auth login` themselves.
-
-This lets `git` read that sign-in for one command, without changing any configuration:
+Start with plain `git`, which is all a public repository needs:
 ```bash
-ghgit() { GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
-  -c 'credential.helper=!f() { [ "$1" = get ] && gh auth git-credential get; }; f' "$@"; }
+ghgit() { GIT_TERMINAL_PROMPT=0 git "$@"; }
 ```
 Define it in the same shell as the commands that use it.
 
@@ -67,7 +63,18 @@ cd ~/.local/src/zed-database-tools
 git status --porcelain        # must print nothing; otherwise stop and ask
 ghgit fetch origin && git checkout phase-1-user-guide && ghgit pull --ff-only
 ```
-If this fails with "not found" or an authentication error, the user probably lacks access to the repository. Stop.
+
+**If it fails asking to sign in** (`could not read Username`), or with "repository not found", the repository is
+private. Your user must be signed in with the GitHub CLI: check with `gh auth status`, and if they are not, ask them
+to run `gh auth login` themselves. Then replace `ghgit` with this, which lets `git` read that sign-in for one command
+without changing any configuration, and run the commands again:
+```bash
+ghgit() { GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
+  -c 'credential.helper=!f() { [ "$1" = get ] && gh auth git-credential get; }; f' "$@"; }
+```
+If it still fails that way, the user probably lacks access. Stop. If it says the branch is not found, the guide is
+out of date. Stop.
+
 **If `git` hangs,** even after reporting that it is done, stop it after two minutes and retry once with `-4` (IPv4
 only) after `clone`, `fetch` or `pull`, for example `ghgit clone -4 --branch …`. If it still hangs, stop and tell the
 user.
