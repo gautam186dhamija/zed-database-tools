@@ -4,6 +4,8 @@ Goal: bring as much of the IntelliJ Ultimate / DataGrip database tooling to Zed 
 **as an installable extension with no Zed source changes**, in Zed's design language.
 Phase 1 covers **PostgreSQL, MySQL and Oracle**.
 
+**Using it?** Start with the [user guide](docs/user-guide.md).
+
 | # | Document | What it answers |
 |---|----------|-----------------|
 | 1 | [docs/01-feature-catalog.md](docs/01-feature-catalog.md) | Every DataGrip/IntelliJ DB feature, the extension surface that delivers it, and its phase |
@@ -70,8 +72,8 @@ docker rm -f zdb-test-pg zdb-test-mysql       # when done
 | `crates/cli` | The `zed-db` executable |
 | `crates/daemon`, `crates/client_core`, `crates/proto` | Background process, its client, shared protocol |
 | `crates/lsp`, `crates/sql_assist` | Language server, SQL analysis |
-| `crates/drivers` | Database drivers (PostgreSQL) |
-| `crates/tui`, `crates/mcp` | Empty so far |
+| `crates/drivers` | Database drivers: PostgreSQL, MySQL, Oracle |
+| `crates/tui`, `crates/mcp` | Results grid, explorer and history; server for AI agents |
 | `playground/` | Files for manual testing in Zed |
 
 ## License
