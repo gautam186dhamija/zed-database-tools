@@ -45,7 +45,7 @@ uname -s -m
 | `Darwin arm64` | `aarch64-apple-darwin` |
 | `Darwin x86_64` | `x86_64-apple-darwin` |
 
-Anything else: stop. The Linux builds are made on Ubuntu 22.04. A much older Linux system cannot run them; step 4
+Anything else: stop. The Linux x86_64 build needs glibc 2.34 or later. An older Linux system cannot run it; step 4
 shows whether this one can.
 
 ## 2. Download and verify

@@ -26,7 +26,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
   **Code:** `extension/src/lib.rs`. **Tests:** none for the download.
 - [x] **P0-05 · Release pipeline** · 2d · P0-02
   AC: tagging builds `zed-db` for 5 targets (cross/cargo-zigbuild for Linux, native runners for macOS/Windows), uploads tar.gz/zip plus a SHA256 manifest.
-  **Status:** Workflow written. Verified with pre-release `v0.1.0-rc.2`: 5 targets, `SHA256SUMS`, archive contents and CPU types checked; the downloaded Linux x86_64 build was run. Linux targets use native runners instead of cargo-zigbuild.
+  **Status:** Workflow written. Verified with pre-release `v0.1.0-rc.2`: 5 targets, `SHA256SUMS`, archive contents and CPU types checked; the downloaded Linux x86_64 build was run. Linux targets use native runners instead of cargo-zigbuild. The alpha `v0.2.0-alpha.1` published all 5 builds; its Linux x86_64 download passed the checksum and ran `--version`, `self-check` and the MCP handshake (it needs glibc 2.34). The other four downloads of the alpha were not run by hand, and no database query was run with a downloaded build.
   **Code:** `.github/workflows/release.yml`. **Tests:** a smoke test in the workflow; asset checks by hand.
 - [x] **P0-06 · Hello-world LSP + daemon** · 2d · P0-04
   AC: `zed-db lsp` autostarts the daemon. The completion list contains `SELECT`. The daemon answers `Hello` with protocol check and token auth.
