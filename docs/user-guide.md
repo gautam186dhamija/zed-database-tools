@@ -40,6 +40,8 @@ itself and exits after 10 idle minutes. It stays up while a transaction is open.
 ---
 
 ## 1. Install
+To have an AI agent do this for you, give it [the agent installation guide](install-for-agents.md).
+
 There is no published release yet, so you build from source. You need Rust 1.89 or later, installed through
 `rustup`, with the `wasm32-wasip2` target.
 
