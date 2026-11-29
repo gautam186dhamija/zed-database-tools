@@ -5,18 +5,21 @@ be asked for:
 - **A.** the `zed-db` program, with the Zed extension;
 - **B.** an MCP server that lets agents query databases **read-only**.
 
+Both use the `zed-db` program, which you **download** from a GitHub release. Do not compile it. Only the Zed extension
+(part A) needs Rust, because Zed compiles it on the user's computer.
+
 Follow the steps in order. Run each check, and **stop and tell the user if one fails**.
 
 ```
 REPOSITORY = gautam186dhamija/zed-database-tools
-REF        = phase-1-user-guide
-DIRECTORY  = ~/.local/src/zed-database-tools
+VERSION    = v0.2.0-alpha.1
+DIRECTORY  = ~/.local/src/zed-database-tools      # source, for part A only
 ```
-`REF` is a development branch: Phase 1 is not merged into `main` yet, and `main` does not have these features. There
-is no published release. The repository will be public; while it is **private**, your user needs access to it.
+**This is an alpha release.** Tell the user before you install: parts are unfinished, many features have not been tried
+inside Zed, and things may change or break. This guide installs exactly `VERSION`. The repository will be public; while
+it is **private**, your user needs access to it.
 
-Tested on Linux. On macOS the project builds in CI, but these steps have not been tried. **Windows is not covered:
-stop.**
+The download steps are for Linux and macOS. **Windows is not covered: stop.**
 
 ## Rules
 1. **Ask before** using `sudo`, installing system packages or Rust, or editing a shell profile or an editor's or
@@ -28,58 +31,49 @@ stop.**
    to allow writing. Do not get round them.
 4. **Never open a data source to agents (`"agent"`) unless the user asks for that source by name** after reading the
    warning in step 7.
-5. If you cannot get the code, do not look for another copy or a download elsewhere.
+5. If you cannot get the release or the code, do not look for another copy or a download elsewhere. **Never install a
+   file whose checksum does not match.**
 
-## 1. Check what is needed
+## 1. Choose the download
 ```bash
-uname -s                      # Linux or Darwin
-git --version
-cc --version                  # a C compiler and linker
-cargo --version               # 1.89 or later
-rustup --version
-rustup target list --installed | grep -x wasm32-wasip2
+uname -s -m
 ```
-- **No `rustup`:** ask the user to install it from <https://rustup.rs> or their system's package manager. Zed needs
-  Rust from `rustup` to build the extension.
-- **Old Rust:** ask, then `rustup update stable`.
-- **No `wasm32-wasip2`** (needed for part A): `rustup target add wasm32-wasip2`
-- **No C compiler:** ask the user to install their system's build tools.
+| It prints | `TARGET` |
+|---|---|
+| `Linux x86_64` | `x86_64-unknown-linux-gnu` |
+| `Linux aarch64` or `Linux arm64` | `aarch64-unknown-linux-gnu` |
+| `Darwin arm64` | `aarch64-apple-darwin` |
+| `Darwin x86_64` | `x86_64-apple-darwin` |
 
-## 2. Get the code
-Start with plain `git`, which is all a public repository needs:
+Anything else: stop. The Linux builds are made on Ubuntu 22.04. A much older Linux system cannot run them; step 4
+shows whether this one can.
+
+## 2. Download and verify
+Run these in one shell, with your `TARGET` in the second line. They use a new, empty folder.
 ```bash
-ghgit() { GIT_TERMINAL_PROMPT=0 git "$@"; }
+tag=v0.2.0-alpha.1
+asset=zed-db-TARGET.tar.gz
+work=$(mktemp -d) && cd "$work" && echo "$work"
+base=https://github.com/gautam186dhamija/zed-database-tools/releases/download/$tag
+curl -fsSL --retry 3 -O "$base/$asset" && curl -fsSL --retry 3 -O "$base/SHA256SUMS"
 ```
-Define it in the same shell as the commands that use it.
-
-If `DIRECTORY` does not exist:
+**If `curl` reports 404,** the repository is probably private. Your user must be signed in with the GitHub CLI: check
+with `gh auth status`, and if they are not, ask them to run `gh auth login` themselves. Then, in the same shell:
 ```bash
-ghgit clone --branch phase-1-user-guide \
-  https://github.com/gautam186dhamija/zed-database-tools.git ~/.local/src/zed-database-tools
+gh release download "$tag" --repo gautam186dhamija/zed-database-tools \
+  --pattern "$asset" --pattern SHA256SUMS
 ```
-If it already exists:
+If that fails too, the user lacks access or the release is gone. Stop.
+
+Verify, in the same folder:
 ```bash
-cd ~/.local/src/zed-database-tools
-git status --porcelain        # must print nothing; otherwise stop and ask
-ghgit fetch origin && git checkout phase-1-user-guide && ghgit pull --ff-only
+grep "  $asset\$" SHA256SUMS | sha256sum -c -        # macOS: ... | shasum -a 256 -c -
+tar -tzf "$asset"
 ```
+Success: the first prints `OK`, and the second prints only `zed-db`. The checksum comes from the same release, so it
+catches a damaged download, not a release that someone has tampered with.
 
-**If it fails asking to sign in** (`could not read Username`), or with "repository not found", the repository is
-private. Your user must be signed in with the GitHub CLI: check with `gh auth status`, and if they are not, ask them
-to run `gh auth login` themselves. Then replace `ghgit` with this, which lets `git` read that sign-in for one command
-without changing any configuration, and run the commands again:
-```bash
-ghgit() { GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
-  -c 'credential.helper=!f() { [ "$1" = get ] && gh auth git-credential get; }; f' "$@"; }
-```
-If it still fails that way, the user probably lacks access. Stop. If it says the branch is not found, the guide is
-out of date. Stop.
-
-**If `git` hangs,** even after reporting that it is done, stop it after two minutes and retry once with `-4` (IPv4
-only) after `clone`, `fetch` or `pull`, for example `ghgit clone -4 --branch …`. If it still hangs, stop and tell the
-user.
-
-## 3. Build and install
+## 3. Install the program
 If an older `zed-db` is installed, check it first:
 ```bash
 zed-db daemon status
@@ -87,10 +81,11 @@ zed-db daemon status
 If a line says **`transaction open`**, stop and ask the user to finish it. Installing leads to restarting the
 background process, which **rolls open transactions back**.
 
-Then build. It can take several minutes.
+Then, in the download folder:
 ```bash
-cd ~/.local/src/zed-database-tools
-cargo install --path crates/cli --root ~/.local --locked --force
+tar -xzf "$asset" zed-db
+mkdir -p ~/.local/bin
+install -m 755 zed-db ~/.local/bin/zed-db
 ~/.local/bin/zed-db daemon stop
 ```
 
@@ -100,22 +95,79 @@ cargo install --path crates/cli --root ~/.local --locked --force
 ~/.local/bin/zed-db self-check
 command -v zed-db
 ```
-Success: a version is printed, and `self-check` ends with `daemon is not running` or `daemon running: …`. A line
-saying Oracle Instant Client was not found is fine unless the user needs Oracle.
+Success: the version is `zed-db 0.2.0-alpha.1`, and `self-check` ends with `daemon is not running` or
+`daemon running: …`. A line saying Oracle Instant Client was not found is fine unless the user needs Oracle. An error
+about a `GLIBC` version means this system is too old for the download: stop and tell the user.
 
-If `command -v` prints nothing, `~/.local/bin` is not on `PATH`. Ask before adding it to the shell profile.
+`command -v` must print the full path of `~/.local/bin/zed-db`. If it prints another path, another copy comes first on
+`PATH`: tell the user. If it prints nothing, `~/.local/bin` is not on `PATH`. Ask before adding it to the shell
+profile. The Zed extension finds the program through `PATH`.
 
-**For Oracle only:** the user must download Instant Client themselves, because Oracle's licence applies:
-follow "Install Oracle Instant Client" in `DIRECTORY/docs/oracle.md`.
+**For Oracle only:** the user must download Instant Client themselves, because Oracle's licence applies: follow
+"Install Oracle Instant Client" in
+<https://github.com/gautam186dhamija/zed-database-tools/blob/v0.2.0-alpha.1/docs/oracle.md>.
 
-## 5. Part A: the Zed extension (the user does this)
+## 5. Part A: the Zed extension
+Skip this if the user only wants the MCP server. **The release has no ready-built extension**, so this needs the source
+and a Rust toolchain. The extension does not download an alpha release by itself; it uses the program you installed.
+
+### Check what Zed needs
+```bash
+git --version
+cc --version                  # a C compiler and linker
+rustup --version
+cargo --version               # 1.89 or later
+rustup target list --installed | grep -x wasm32-wasip2
+```
+- **No `rustup`:** ask the user to install it from <https://rustup.rs> or their system's package manager. Zed needs
+  Rust from `rustup` to build the extension.
+- **Old Rust:** ask, then `rustup update stable`.
+- **No `wasm32-wasip2`:** `rustup target add wasm32-wasip2`
+- **No C compiler:** ask the user to install their system's build tools.
+
+If the user does not want to install these, skip the rest of this step. The program and the MCP server work without
+them, but Zed will not have ▶, completion or the tasks.
+
+### Get the source of the same version
+Start with plain `git`, which is all a public repository needs:
+```bash
+ghgit() { GIT_TERMINAL_PROMPT=0 git "$@"; }
+```
+Define it in the same shell as the commands that use it.
+
+If `DIRECTORY` does not exist:
+```bash
+ghgit clone --depth 1 --branch v0.2.0-alpha.1 \
+  https://github.com/gautam186dhamija/zed-database-tools.git ~/.local/src/zed-database-tools
+```
+If it already exists:
+```bash
+cd ~/.local/src/zed-database-tools
+git status --porcelain        # must print nothing; otherwise stop and ask
+ghgit fetch origin tag v0.2.0-alpha.1 && git checkout v0.2.0-alpha.1
+```
+Git says the checkout is a "detached HEAD". That is expected.
+
+**If it fails asking to sign in** (`could not read Username`), or with "repository not found", the repository is
+private. Check the user's GitHub CLI sign-in as in step 2. Then replace `ghgit` with this, which lets `git` read that
+sign-in for one command without changing any configuration, and run the commands again:
+```bash
+ghgit() { GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
+  -c 'credential.helper=!f() { [ "$1" = get ] && gh auth git-credential get; }; f' "$@"; }
+```
+If it still fails that way, stop.
+
+**If `git` hangs,** even after reporting that it is done, stop it after two minutes and retry once with `-4` (IPv4
+only) after `clone` or `fetch`, for example `ghgit clone -4 --depth 1 …`. If it still hangs, stop and tell the user.
+
+### The user installs it
 You cannot do this step. Ask the user to:
 1. Quit Zed completely and open it again.
 2. Open the command palette, choose **zed: install dev extension**, and select
    `~/.local/src/zed-database-tools/extension` (give them the full path).
 3. Wait for the first build, which takes a few minutes.
 
-After an update, they rebuild the dev extension. Keep `DIRECTORY`: the extension is built from it.
+Keep `DIRECTORY`: the extension is built from it.
 
 If it fails, ask them for the output of **zed: open log**.
 
@@ -146,9 +198,9 @@ if Zed is not installed.
   }
 }
 ```
-Unknown keys are errors. Other settings, including TLS and SSH, are in `DIRECTORY/docs/user-guide.md` under "Quick reference". Without
-`tls`, a remote server must present a valid certificate. **Do not weaken `tls` to make a connection work** without
-telling the user what it exposes.
+Unknown keys are errors. Other settings, including TLS and SSH, are under "Quick reference" in the user guide (linked
+in step 9). Without `tls`, a remote server must present a valid certificate. **Do not weaken `tls` to make a
+connection work** without telling the user what it exposes.
 
 Check it:
 ```bash
@@ -213,17 +265,18 @@ A source from a **project's** settings must also be approved by the user, by run
 
 ## 9. Report to the user
 Say, briefly:
-- what you installed, where, and from which `REF` and commit (`git -C ~/.local/src/zed-database-tools rev-parse --short HEAD`);
+- what you installed, where, and which `VERSION` (and that it is an alpha);
 - every file you changed;
 - which sources you added, and which are open to agents;
 - what they still have to do (Zed extension, password, restarting a client);
 - anything that failed or that you skipped.
 
-How to use it: `DIRECTORY/docs/user-guide.md`.
+How to use it:
+<https://github.com/gautam186dhamija/zed-database-tools/blob/v0.2.0-alpha.1/docs/user-guide.md>.
 
 ## Uninstall
 Only if asked. First `zed-db daemon status`, and stop if a transaction is open.
 1. `zed-db password forget --source NAME` for each saved password (do this before removing the program).
-2. `zed-db daemon stop`, then `cargo uninstall --root ~/.local zed-db-cli`.
+2. `zed-db daemon stop`, then `rm ~/.local/bin/zed-db`.
 3. Ask the user to remove the extension in Zed.
-4. With their agreement, remove the settings and MCP registration you added, and then `DIRECTORY`.
+4. With their agreement, remove the settings and MCP registration you added, and then `DIRECTORY`, if you created it.

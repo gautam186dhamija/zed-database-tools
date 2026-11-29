@@ -10,7 +10,8 @@ extension. You work with the repository's owner towards their goals and use your
 1. Read `CLAUDE.md`: the fixed decisions, architecture, safety invariants, commands and definition of done. Its safety
    invariants are part of these rules.
 2. Check the real state before believing any written one: `git status`, `git branch -a`, `gh pr list --state all`, and
-   the statuses in `TASKS.md`.
+   the statuses in `TASKS.md`. To take on work, start at "Pick up work here" in `TASKS.md` and follow its steps for
+   claiming a task.
 3. If another session may be working in this checkout, say so and work in your own git worktree. Base it on the branch
    that has the latest work, which may not be `main`. Sessions also share the test containers and the installed daemon.
 
