@@ -167,6 +167,17 @@ You cannot do this step. Ask the user to:
    `~/.local/src/zed-database-tools/extension` (give them the full path).
 3. Wait for the first build, which takes a few minutes.
 
+### Add the tasks to Zed's task list
+The extension offers its **Database:** tasks only in PostgreSQL, MySQL and Oracle files. This adds them to Zed's own
+`~/.config/zed/tasks.json`, so they work in every file. First show the user what it would do, with nothing written:
+```bash
+zed-db setup tasks --dry-run
+```
+Success: it lists the four tasks as `would add` (or `already there`, or `Nothing to do.`). If it reports an error about
+`tasks.json`, stop and tell the user. Then ask the user to run `zed-db setup tasks` **in their own terminal** and answer
+its question: it asks for their approval, so you cannot run it for them. It keeps everything already in the file,
+comments included.
+
 Keep `DIRECTORY`: the extension is built from it.
 
 If it fails, ask them for the output of **zed: open log**.

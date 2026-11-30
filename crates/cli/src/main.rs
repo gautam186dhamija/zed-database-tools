@@ -46,6 +46,9 @@ enum Command {
     History(run::HistoryArgs),
     /// List the data sources visible from the current directory.
     Sources,
+    /// Set up Zed for zed-db.
+    #[command(subcommand)]
+    Setup(run::SetupCommand),
     /// Report where files live and whether the daemon is reachable.
     SelfCheck,
 }
@@ -112,6 +115,7 @@ async fn run_client(command: Command, paths: Paths) -> Result<()> {
         }
         Command::History(args) => run::history(&paths, args).await,
         Command::Sources => sources(),
+        Command::Setup(command) => run::setup(command),
         Command::Password(command) => run::password(&paths, command),
         Command::Ui => zed_db_tui::run(&paths).await,
         Command::Schema(args) => run::schema(&paths, args).await,

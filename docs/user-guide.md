@@ -55,6 +55,15 @@ download an alpha by itself, and Zed compiles the extension on your computer.
 3. Quit Zed completely and open it again, so it sees `rustup` and `zed-db`.
 4. Command palette → **zed: install dev extension** → choose the **`extension/`** folder, not the repository root.
    The first build takes a few minutes.
+5. Add the Database tasks to Zed's own task list, so that they work in **every** file, including ones the extension
+   does not recognise (it only offers them for PostgreSQL, MySQL and Oracle files). In a terminal:
+   ```bash
+   zed-db setup tasks --dry-run    # shows what would be added, writes nothing
+   zed-db setup tasks              # shows it again and asks before writing
+   ```
+   It adds the four **Database:** tasks to `~/.config/zed/tasks.json`. Everything already in that file, comments
+   included, stays as it is, and a task with the same name is left alone. They appear under **task: spawn**, and
+   you can bind keys to them as in the [quick reference](#quick-reference).
 
 **To build the program yourself** instead of step 1, run this in the source folder:
 `cargo install --path crates/cli --root ~/.local --locked --force`.
@@ -529,6 +538,7 @@ only for files Zed treats as PostgreSQL, MySQL or Oracle SQL. *Not yet checked i
 | `zed-db history [--search WORDS] [--source NAME] [--limit N]` | What ran |
 | `zed-db password set\|forget --source NAME` | Manage a saved password |
 | `zed-db daemon status\|stop` | Sessions; stop and roll back |
+| `zed-db setup tasks [--dry-run]` | Add the Database tasks to Zed's tasks.json, for every file type |
 | `zed-db self-check` | Where things are |
 | `zed-db mcp [--project PATH]` | Server for AI agents (the agent starts it) |
 | `zed-db run --file F --language L --row N` | What ▶ does. Options: `--source`, `--read-only`, `--read-write`, `--explain`, `--param`, `--no-params`, `--copy-file` |

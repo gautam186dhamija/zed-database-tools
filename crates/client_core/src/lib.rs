@@ -5,6 +5,7 @@ pub mod oracle;
 pub mod safe_text;
 pub mod secrets;
 pub mod settings;
+pub mod tasks;
 pub mod trust;
 
 use std::{

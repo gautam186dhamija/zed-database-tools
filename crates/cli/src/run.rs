@@ -615,6 +615,63 @@ fn approve(
     Ok(())
 }
 
+#[derive(clap::Subcommand)]
+pub enum SetupCommand {
+    /// Add the Database tasks to Zed's own tasks.json, so they work in every file.
+    Tasks {
+        /// Show what would change and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+pub fn setup(command: SetupCommand) -> Result<()> {
+    let SetupCommand::Tasks { dry_run } = command;
+    let path =
+        zed_db_client_core::tasks::user_tasks_path().context("cannot find Zed's config folder")?;
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let plan = zed_db_client_core::tasks::plan(existing.as_deref())
+        .with_context(|| format!("{}", path.display()))?;
+    println!("{}", path.display());
+    for label in &plan.present {
+        println!("  already there, left as it is: {label}");
+    }
+    for label in &plan.added {
+        println!("  would add: {label}");
+    }
+    if plan.added.is_empty() {
+        println!("Nothing to do.");
+        return Ok(());
+    }
+    if dry_run {
+        println!("\nDry run: nothing was written. Everything else in the file stays as it is.");
+        return Ok(());
+    }
+    anyhow::ensure!(
+        std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+        "this asks for your approval, so run it in a terminal (or use --dry-run to see the change)"
+    );
+    anyhow::ensure!(
+        matches!(
+            ask("Add these to the file? [y/N] ")?.as_str(),
+            "y" | "Y" | "yes"
+        ),
+        "not approved; nothing was written"
+    );
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory)?;
+    }
+    let temporary = path.with_extension("json.zed-db-tmp");
+    std::fs::write(&temporary, &plan.text)?;
+    std::fs::rename(&temporary, &path)?;
+    println!("Done. Zed picks it up by itself; the tasks are under `task: spawn`.");
+    Ok(())
+}
+
 fn ask(question: &str) -> Result<String> {
     eprint!("{question}");
     std::io::stderr().flush()?;
