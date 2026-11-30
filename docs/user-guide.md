@@ -491,10 +491,20 @@ development checks.
 | **Database: explain statement** | Shows the plan (PostgreSQL, MySQL) |
 | **Database: open results grid** | Results, explorer, history |
 
-**Optional shortcut** to run from the keyboard, in your keymap (not yet checked in Zed):
+**Optional shortcuts.** Zed's command palette cannot list extension tasks, so bind keys to them. Paste this into your keymap
+(`zed: open keymap file`), and change the keys to taste. The bindings work in any file, but the tasks themselves exist
+only for files Zed treats as PostgreSQL, MySQL or Oracle SQL. *Not yet checked in Zed.*
 ```json
-[{ "context": "Editor && (extension == pgsql || extension == mysql || extension == pls)",
-   "bindings": { "ctrl-enter": "editor::SpawnNearestTask" } }]
+[
+  { "context": "Editor && (extension == pgsql || extension == mysql || extension == pls)",
+    "bindings": { "ctrl-enter": "editor::SpawnNearestTask" } },
+  { "bindings": {
+      "ctrl-alt-d r": ["task::Spawn", { "task_name": "Database: run statement" }],
+      "ctrl-alt-d w": ["task::Spawn", { "task_name": "Database: run statement (allow writing)" }],
+      "ctrl-alt-d e": ["task::Spawn", { "task_name": "Database: explain statement" }],
+      "ctrl-alt-d g": ["task::Spawn", { "task_name": "Database: open results grid" }]
+  } }
+]
 ```
 
 ### Terminal commands
