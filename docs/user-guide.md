@@ -72,7 +72,20 @@ The extension recognises these endings:
 | Oracle | `.pls`, `.pks`, `.pkb`, `.plb`, `.pck`, `.trg`, `.prc`, `.fnc`, `.pkg`, `.spc`, `.bdy`, `.tps`, `.tpb`, `.vw`, `.sql` |
 
 `.sql` is claimed by **Oracle** only, so the Database tasks appear for it as Oracle. For PostgreSQL or MySQL, pick the language
-from the status bar, or map it in a project's settings with Zed's `file_types`: `"file_types": { "PostgreSQL": ["sql"] }`.
+from the status bar.
+
+**Adding more endings.** The list above is only what the extension recognises out of the box. Zed lets you add your own, with no
+change to zed-db, in your settings (or a project's `.zed/settings.json`). The key is the language name, and globs work:
+```jsonc
+"file_types": {
+  "Oracle SQL": ["ddl", "plsql", "**/db/oracle/**/*.sql"],
+  "PostgreSQL": ["sql"],        // e.g. in a PostgreSQL project
+  "MySQL": ["mysql8"]
+}
+```
+A project setting beats the extension's own list, so a PostgreSQL project can take `.sql` back from Oracle. The language
+name must be exactly `PostgreSQL`, `MySQL` or `Oracle SQL`. If you bind keys to run statements, add the new endings to the
+`extension == …` list in your keymap too.
 
 ## 2. Connect your first database
 A **data source** is a named connection. Open your settings (`zed: open settings file`) and add:
