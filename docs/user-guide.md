@@ -55,6 +55,15 @@ download an alpha by itself, and Zed compiles the extension on your computer.
 3. Quit Zed completely and open it again, so it sees `rustup` and `zed-db`.
 4. Command palette → **zed: install dev extension** → choose the **`extension/`** folder, not the repository root.
    The first build takes a few minutes.
+5. Add the Database tasks to Zed's own task list, so that they work in **every** file, including ones the extension
+   does not recognise (it only offers them for PostgreSQL, MySQL and Oracle files). In a terminal:
+   ```bash
+   zed-db setup tasks --dry-run    # shows what would be added, writes nothing
+   zed-db setup tasks              # shows it again and asks before writing
+   ```
+   It adds the four **Database:** tasks to `~/.config/zed/tasks.json`. Everything already in that file, comments
+   included, stays as it is, and a task with the same name is left alone. They appear under **task: spawn**, and
+   you can bind keys to them as in the [quick reference](#quick-reference).
 
 **To build the program yourself** instead of step 1, run this in the source folder:
 `cargo install --path crates/cli --root ~/.local --locked --force`.
@@ -72,7 +81,20 @@ The extension recognises these endings:
 | Oracle | `.pls`, `.pks`, `.pkb`, `.plb`, `.pck`, `.trg`, `.prc`, `.fnc`, `.pkg`, `.spc`, `.bdy`, `.tps`, `.tpb`, `.vw`, `.sql` |
 
 `.sql` is claimed by **Oracle** only, so the Database tasks appear for it as Oracle. For PostgreSQL or MySQL, pick the language
-from the status bar, or map it in a project's settings with Zed's `file_types`: `"file_types": { "PostgreSQL": ["sql"] }`.
+from the status bar.
+
+**Adding more endings.** The list above is only what the extension recognises out of the box. Zed lets you add your own, with no
+change to zed-db, in your settings (or a project's `.zed/settings.json`). The key is the language name, and globs work:
+```jsonc
+"file_types": {
+  "Oracle SQL": ["ddl", "plsql", "**/db/oracle/**/*.sql"],
+  "PostgreSQL": ["sql"],        // e.g. in a PostgreSQL project
+  "MySQL": ["mysql8"]
+}
+```
+A project setting beats the extension's own list, so a PostgreSQL project can take `.sql` back from Oracle. The language
+name must be exactly `PostgreSQL`, `MySQL` or `Oracle SQL`. If you bind keys to run statements, add the new endings to the
+`extension == …` list in your keymap too.
 
 ## 2. Connect your first database
 A **data source** is a named connection. Open your settings (`zed: open settings file`) and add:
@@ -491,10 +513,20 @@ development checks.
 | **Database: explain statement** | Shows the plan (PostgreSQL, MySQL) |
 | **Database: open results grid** | Results, explorer, history |
 
-**Optional shortcut** to run from the keyboard, in your keymap (not yet checked in Zed):
+**Optional shortcuts.** Zed's command palette cannot list extension tasks, so bind keys to them. Paste this into your keymap
+(`zed: open keymap file`), and change the keys to taste. The bindings work in any file, but the tasks themselves exist
+only for files Zed treats as PostgreSQL, MySQL or Oracle SQL. *Not yet checked in Zed.*
 ```json
-[{ "context": "Editor && (extension == pgsql || extension == mysql || extension == pls)",
-   "bindings": { "ctrl-enter": "editor::SpawnNearestTask" } }]
+[
+  { "context": "Editor && (extension == pgsql || extension == mysql || extension == pls)",
+    "bindings": { "ctrl-enter": "editor::SpawnNearestTask" } },
+  { "bindings": {
+      "ctrl-alt-d r": ["task::Spawn", { "task_name": "Database: run statement" }],
+      "ctrl-alt-d w": ["task::Spawn", { "task_name": "Database: run statement (allow writing)" }],
+      "ctrl-alt-d e": ["task::Spawn", { "task_name": "Database: explain statement" }],
+      "ctrl-alt-d g": ["task::Spawn", { "task_name": "Database: open results grid" }]
+  } }
+]
 ```
 
 ### Terminal commands
@@ -506,6 +538,7 @@ development checks.
 | `zed-db history [--search WORDS] [--source NAME] [--limit N]` | What ran |
 | `zed-db password set\|forget --source NAME` | Manage a saved password |
 | `zed-db daemon status\|stop` | Sessions; stop and roll back |
+| `zed-db setup tasks [--dry-run]` | Add the Database tasks to Zed's tasks.json, for every file type |
 | `zed-db self-check` | Where things are |
 | `zed-db mcp [--project PATH]` | Server for AI agents (the agent starts it) |
 | `zed-db run --file F --language L --row N` | What ▶ does. Options: `--source`, `--read-only`, `--read-write`, `--explain`, `--param`, `--no-params`, `--copy-file` |
