@@ -5,7 +5,7 @@ use tower_lsp_server::{Client, LanguageServer, LspService, Server, jsonrpc, ls_t
 use zed_db_client_core::Client as DaemonClient;
 use zed_db_proto::{Catalog, ClientKind, Dialect, paths::Paths};
 
-use crate::{position, probes, schema};
+use crate::{actions, position, probes, schema};
 
 struct Document {
     dialect: Dialect,
@@ -276,9 +276,28 @@ impl LanguageServer for Backend {
 
     async fn code_action(
         &self,
-        _: CodeActionParams,
+        params: CodeActionParams,
     ) -> jsonrpc::Result<Option<CodeActionResponse>> {
-        Ok(Some(vec![probes::show_document_action()]))
+        let mut all = vec![probes::show_document_action()];
+        if let Some(document) = self.documents.read().await.get(&params.text_document.uri) {
+            let uri = params.text_document.uri.clone();
+            all.extend(
+                actions::available(&document.text, params.range, document.dialect)
+                    .into_iter()
+                    .map(|action| {
+                        CodeActionOrCommand::CodeAction(CodeAction {
+                            title: action.title.into(),
+                            kind: Some(CodeActionKind::REFACTOR),
+                            edit: Some(WorkspaceEdit {
+                                changes: Some(HashMap::from([(uri.clone(), vec![action.edit])])),
+                                ..WorkspaceEdit::default()
+                            }),
+                            ..CodeAction::default()
+                        })
+                    }),
+            );
+        }
+        Ok(Some(all))
     }
 
     async fn execute_command(

@@ -1,5 +1,6 @@
 //! The SQL language server.
 
+mod actions;
 mod position;
 mod probes;
 mod schema;
