@@ -43,14 +43,14 @@ itself and exits after 10 idle minutes. It stays up while a transaction is open.
 To have an AI agent do this for you, give it [the agent installation guide](install-for-agents.md).
 
 There is an **alpha** release,
-[v0.2.0-alpha.1](https://github.com/gautam186dhamija/zed-database-tools/releases/tag/v0.2.0-alpha.1), with the
+[v0.2.0-alpha.2](https://github.com/gautam186dhamija/zed-database-tools/releases/tag/v0.2.0-alpha.2), with the
 `zed-db` program ready built for Linux, macOS and Windows (these steps cover Linux and macOS). The extension does not
 download an alpha by itself, and Zed compiles the extension on your computer.
 
 1. Install the program: download and check it as in steps 1–4 of
    [the agent installation guide](install-for-agents.md). `~/.local/bin` must be on your `PATH`.
 2. Get the source of the same version, for the extension:
-   `git clone --branch v0.2.0-alpha.1 https://github.com/gautam186dhamija/zed-database-tools.git`.
+   `git clone --branch v0.2.0-alpha.2 https://github.com/gautam186dhamija/zed-database-tools.git`.
    For it you need Rust 1.89 or later, installed through `rustup`, with the `wasm32-wasip2` target, and a C compiler.
 3. Quit Zed completely and open it again, so it sees `rustup` and `zed-db`.
 4. Command palette → **zed: install dev extension** → choose the **`extension/`** folder, not the repository root.

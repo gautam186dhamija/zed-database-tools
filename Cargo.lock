@@ -4313,7 +4313,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-cli"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -4332,7 +4332,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-client-core"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "anyhow",
  "directories",
@@ -4350,7 +4350,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-daemon"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -4369,7 +4369,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-drivers"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4388,7 +4388,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-lsp"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -4401,7 +4401,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-mcp"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "anyhow",
  "serde",
@@ -4414,7 +4414,7 @@ dependencies = [
 
 [[package]]
 name = "zed-db-proto"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "directories",
  "interprocess",
@@ -4426,14 +4426,14 @@ dependencies = [
 
 [[package]]
 name = "zed-db-sql-assist"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "zed-db-proto",
 ]
 
 [[package]]
 name = "zed-db-tui"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
