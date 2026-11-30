@@ -69,10 +69,10 @@ The extension recognises these endings:
 |---|---|
 | PostgreSQL | `.pgsql`, `.psql` |
 | MySQL, MariaDB | `.mysql` |
-| Oracle | `.pls`, `.pks`, `.pkb`, `.plb`, `.pck` |
+| Oracle | `.pls`, `.pks`, `.pkb`, `.plb`, `.pck`, `.trg`, `.prc`, `.fnc`, `.pkg`, `.spc`, `.bdy`, `.tps`, `.tpb`, `.vw`, `.sql` |
 
-A plain `.sql` file is not claimed, because it could belong to any of them. Pick the language from the status bar, or
-map it in a project's settings with Zed's `file_types`: `"file_types": { "PostgreSQL": ["sql"] }`.
+`.sql` is claimed by **Oracle** only, so the Database tasks appear for it as Oracle. For PostgreSQL or MySQL, pick the language
+from the status bar, or map it in a project's settings with Zed's `file_types`: `"file_types": { "PostgreSQL": ["sql"] }`.
 
 ## 2. Connect your first database
 A **data source** is a named connection. Open your settings (`zed: open settings file`) and add:

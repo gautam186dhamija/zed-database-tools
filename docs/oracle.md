@@ -1,6 +1,6 @@
 # Using Oracle
 
-Statements run from `.pls` files (also `.pks`, `.pkb`, `.plb`, `.pck`) with the same ▶, results, results grid,
+Statements run from `.pls` files (also `.pks`, `.pkb`, `.plb`, `.pck`, `.trg`, `.prc`, `.fnc`, `.pkg`, `.spc`, `.bdy`, `.tps`, `.tpb`, `.vw` and `.sql`) with the same ▶, results, results grid,
 completion and schema explorer as [PostgreSQL](postgresql.md). Passwords and SSH tunnels work the same way.
 
 Tested with Oracle Database 23ai Free and Instant Client 23.26 on Linux. **Not yet tested:** older servers such as

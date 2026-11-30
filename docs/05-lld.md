@@ -112,7 +112,7 @@ Note: `wt.shell_env()` passes `ORACLE_HOME`, `LD_LIBRARY_PATH`, `TNS_ADMIN` and 
 ### 2.3 Language files
 - `config.toml` (PostgreSQL): `name = "PostgreSQL"`, `grammar = "sql"`, `path_suffixes = ["pgsql", "psql"]`, `line_comments = ["-- "]`,
   `block_comment = ["/*", "*/"]`, `brackets`, `word_characters = ["_", "$"]`. MySQL adds `"# "` as a line comment.
-  Oracle SQL: `path_suffixes = ["pls","pks","pkb","plb","pck"]`.
+  Oracle SQL: `path_suffixes = ["pls","pks","pkb","plb","pck","sql","trg","prc","fnc","pkg","spc","bdy","tps","tpb","vw"]`.
 - `runnables.scm`: capture every top-level statement node and tag it `zed-db-statement`:
   ```scheme
   ((program (statement) @run) (#set! tag zed-db-statement))

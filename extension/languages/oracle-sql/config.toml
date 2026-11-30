@@ -1,6 +1,6 @@
 name = "Oracle SQL"
 grammar = "sql"
-path_suffixes = ["pls", "pks", "pkb", "plb", "pck"]
+path_suffixes = ["pls", "pks", "pkb", "plb", "pck", "sql", "trg", "prc", "fnc", "pkg", "spc", "bdy", "tps", "tpb", "vw"]
 line_comments = ["-- "]
 block_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
 autoclose_before = ";:.,=}])>"
