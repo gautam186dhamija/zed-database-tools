@@ -12,7 +12,7 @@ Follow the steps in order. Run each check, and **stop and tell the user if one f
 
 ```
 REPOSITORY = gautam186dhamija/zed-database-tools
-VERSION    = v0.2.0-alpha.1
+VERSION    = v0.2.0-alpha.2
 DIRECTORY  = ~/.local/src/zed-database-tools      # source, for part A only
 ```
 **This is an alpha release.** Tell the user before you install: parts are unfinished, many features have not been tried
@@ -51,7 +51,7 @@ shows whether this one can.
 ## 2. Download and verify
 Run these in one shell, with your `TARGET` in the second line. They use a new, empty folder.
 ```bash
-tag=v0.2.0-alpha.1
+tag=v0.2.0-alpha.2
 asset=zed-db-TARGET.tar.gz
 work=$(mktemp -d) && cd "$work" && echo "$work"
 base=https://github.com/gautam186dhamija/zed-database-tools/releases/download/$tag
@@ -95,7 +95,7 @@ install -m 755 zed-db ~/.local/bin/zed-db
 ~/.local/bin/zed-db self-check
 command -v zed-db
 ```
-Success: the version is `zed-db 0.2.0-alpha.1`, and `self-check` ends with `daemon is not running` or
+Success: the version is `zed-db 0.2.0-alpha.2`, and `self-check` ends with `daemon is not running` or
 `daemon running: …`. A line saying Oracle Instant Client was not found is fine unless the user needs Oracle. An error
 about a `GLIBC` version means this system is too old for the download: stop and tell the user.
 
@@ -105,7 +105,7 @@ profile. The Zed extension finds the program through `PATH`.
 
 **For Oracle only:** the user must download Instant Client themselves, because Oracle's licence applies: follow
 "Install Oracle Instant Client" in
-<https://github.com/gautam186dhamija/zed-database-tools/blob/v0.2.0-alpha.1/docs/oracle.md>.
+<https://github.com/gautam186dhamija/zed-database-tools/blob/v0.2.0-alpha.2/docs/oracle.md>.
 
 ## 5. Part A: the Zed extension
 Skip this if the user only wants the MCP server. **The release has no ready-built extension**, so this needs the source
@@ -137,14 +137,14 @@ Define it in the same shell as the commands that use it.
 
 If `DIRECTORY` does not exist:
 ```bash
-ghgit clone --depth 1 --branch v0.2.0-alpha.1 \
+ghgit clone --depth 1 --branch v0.2.0-alpha.2 \
   https://github.com/gautam186dhamija/zed-database-tools.git ~/.local/src/zed-database-tools
 ```
 If it already exists:
 ```bash
 cd ~/.local/src/zed-database-tools
 git status --porcelain        # must print nothing; otherwise stop and ask
-ghgit fetch origin tag v0.2.0-alpha.1 && git checkout v0.2.0-alpha.1
+ghgit fetch origin tag v0.2.0-alpha.2 && git checkout v0.2.0-alpha.2
 ```
 Git says the checkout is a "detached HEAD". That is expected.
 
@@ -283,7 +283,7 @@ Say, briefly:
 - anything that failed or that you skipped.
 
 How to use it:
-<https://github.com/gautam186dhamija/zed-database-tools/blob/v0.2.0-alpha.1/docs/user-guide.md>.
+<https://github.com/gautam186dhamija/zed-database-tools/blob/v0.2.0-alpha.2/docs/user-guide.md>.
 
 ## Uninstall
 Only if asked. First `zed-db daemon status`, and stop if a transaction is open.

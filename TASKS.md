@@ -42,7 +42,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done
   **Note:** both guides now install the release program in `~/.local/bin`, which must be on `PATH`. No decision is recorded yet.
 - [ ] **P1-00b · Ask Zed registry maintainers whether this extension is acceptable** (ADR-002 finding 4)
 
-## Pick up work here (updated 2026-11-30, release v0.2.0-alpha.1)
+## Pick up work here (updated 2026-11-30, release v0.2.0-alpha.2)
 
 | | Done `[x]` | Partly done `[~]` | Not started `[ ]` | Tasks |
 |---|---|---|---|---|
