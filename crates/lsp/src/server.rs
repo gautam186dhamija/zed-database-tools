@@ -5,7 +5,7 @@ use tower_lsp_server::{Client, LanguageServer, LspService, Server, jsonrpc, ls_t
 use zed_db_client_core::Client as DaemonClient;
 use zed_db_proto::{Catalog, ClientKind, Dialect, paths::Paths};
 
-use crate::{actions, position, probes, schema};
+use crate::{actions, position, probes, run_action, schema};
 
 struct Document {
     dialect: Dialect,
@@ -124,7 +124,10 @@ impl LanguageServer for Backend {
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 execute_command_provider: Some(ExecuteCommandOptions {
-                    commands: vec![probes::SHOW_DOCUMENT_COMMAND.into()],
+                    commands: vec![
+                        probes::SHOW_DOCUMENT_COMMAND.into(),
+                        run_action::COMMAND.into(),
+                    ],
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -281,6 +284,33 @@ impl LanguageServer for Backend {
         let mut all = vec![probes::show_document_action()];
         if let Some(document) = self.documents.read().await.get(&params.text_document.uri) {
             let uri = params.text_document.uri.clone();
+            let (start, end) = (
+                position::offset(&document.text, params.range.start),
+                position::offset(&document.text, params.range.end),
+            );
+            let selection = Some(document.text[start..end].trim()).filter(|s| !s.is_empty());
+            let (row, column) = (
+                params.range.start.line + 1,
+                params.range.start.character + 1,
+            );
+            all.push(run_action::action(
+                "Database: run statement (read-only)",
+                &uri,
+                row,
+                column,
+                selection,
+                run_action::Mode::Run,
+            ));
+            if document.dialect != Dialect::Oracle {
+                all.push(run_action::action(
+                    "Database: explain statement",
+                    &uri,
+                    row,
+                    column,
+                    selection,
+                    run_action::Mode::Explain,
+                ));
+            }
             all.extend(
                 actions::available(&document.text, params.range, document.dialect)
                     .into_iter()
@@ -306,6 +336,26 @@ impl LanguageServer for Backend {
     ) -> jsonrpc::Result<Option<LSPAny>> {
         if params.command == probes::SHOW_DOCUMENT_COMMAND {
             probes::show_document(&self.client, &self.paths).await;
+        } else if params.command == run_action::COMMAND {
+            let dialect = match params.arguments.first().and_then(|a| a.get(0)?.as_str()) {
+                Some(uri) => uri.parse::<Uri>().ok(),
+                None => None,
+            }
+            .and_then(|uri| self.documents.try_read().ok()?.get(&uri).map(|d| d.dialect));
+            let paths = self.paths.clone();
+            let arguments = params.arguments;
+            let result = match dialect {
+                Some(dialect) => tokio::task::spawn_blocking(move || {
+                    run_action::execute(&paths, dialect, &arguments)
+                })
+                .await
+                .unwrap_or_else(|error| Err(error.to_string())),
+                None => Err("the file is not open".into()),
+            };
+            match result {
+                Ok(uri) => run_action::show(&self.client, uri).await,
+                Err(error) => self.client.show_message(MessageType::ERROR, error).await,
+            }
         }
         Ok(None)
     }

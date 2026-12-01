@@ -3,6 +3,7 @@
 mod actions;
 mod position;
 mod probes;
+mod run_action;
 mod schema;
 mod server;
 

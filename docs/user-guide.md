@@ -163,6 +163,11 @@ The first line always tells you **which source** you used and **whether the run 
 > [read-only by default](#8-change-data-safely). Mark anything you care about.
 
 - **Run only part of a statement:** select it, then `task: spawn` → **Database: run statement**.
+- **From the code-actions menu** (`editor: toggle code actions`, option-enter on macOS): with the cursor in a statement or with
+  text selected, it offers **Database: run statement (read-only)** and **Database: explain statement** (not Oracle),
+  which open the output in a file, and text edits: put `EXPLAIN` in front, wrap in `BEGIN … ROLLBACK`, and add `mode=ro`
+  to the file. Save the file first. Running from here is always read-only, and the results grid cannot be opened from
+  it: use the **Database** tasks (**task: spawn**) to write, or for the grid.
 - **Cancel:** stop the task. The statement is cancelled on the server.
 - **One at a time:** each run is a single statement.
 - **No ▶ on some code?** Put the cursor in it, or select it, and use **Database: run statement**.
